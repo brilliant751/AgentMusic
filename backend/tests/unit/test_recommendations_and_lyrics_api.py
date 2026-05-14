@@ -1,0 +1,115 @@
+from __future__ import annotations
+
+from datetime import datetime
+from pathlib import Path
+import sys
+
+import pytest
+from fastapi.testclient import TestClient
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+
+from app.db.init_db import init_db
+from app.db.session import create_session_factory
+from app.main import app
+from app.repositories.session_repository import SessionRecord, SQLiteSessionRepository
+
+
+@pytest.fixture
+def client():
+    with TestClient(app) as test_client:
+        yield test_client
+
+
+def _seed_session(database_url: str, session_id: str = "test-session") -> str:
+    session_factory = create_session_factory(database_url)
+    with session_factory() as db:
+        SQLiteSessionRepository(db).create(
+            SessionRecord(
+                id=session_id,
+                user_id="user-1",
+                started_at=datetime.utcnow(),
+                ended_at=None,
+                metadata_json="{}",
+            )
+        )
+    return session_id
+
+
+def test_recommendations_history_create_list_and_detail(monkeypatch, tmp_path, client) -> None:
+    db_path = tmp_path / "recommendations_history.db"
+    database_url = f"sqlite:///{db_path}"
+    init_db(database_url)
+    monkeypatch.setenv("DATABASE_URL", database_url)
+
+    session_id = _seed_session(database_url)
+    client.cookies.set("agentmusic_session", session_id)
+
+    create_response = client.post(
+        "/api/v1/recommendations/history",
+        json={
+            "title": "Night Drive",
+            "prompt": "synthwave for late night",
+            "tracks": [
+                {"id": "track-1", "name": "Neon", "artist": "Artist A"},
+                {"id": "track-2", "name": "Pulse", "artist": "Artist B"},
+            ],
+        },
+    )
+
+    assert create_response.status_code == 200
+    created = create_response.json()
+    assert created["id"]
+    assert created["title"] == "Night Drive"
+    assert created["prompt"] == "synthwave for late night"
+    assert len(created["tracks"]) == 2
+    assert created["createdAt"]
+
+    list_response = client.get("/api/v1/recommendations/history")
+    assert list_response.status_code == 200
+    listed = list_response.json()
+    assert listed["total"] == 1
+    assert listed["items"][0]["id"] == created["id"]
+
+    detail_response = client.get(f"/api/v1/recommendations/history/{created['id']}")
+    assert detail_response.status_code == 200
+    detail = detail_response.json()
+    assert detail["id"] == created["id"]
+    assert detail["title"] == "Night Drive"
+
+
+def test_recommendations_history_detail_not_found(monkeypatch, tmp_path, client) -> None:
+    db_path = tmp_path / "recommendations_history_not_found.db"
+    database_url = f"sqlite:///{db_path}"
+    init_db(database_url)
+    monkeypatch.setenv("DATABASE_URL", database_url)
+
+    session_id = _seed_session(database_url)
+    client.cookies.set("agentmusic_session", session_id)
+
+    response = client.get("/api/v1/recommendations/history/999999")
+
+    assert response.status_code == 404
+    payload = response.json()
+    assert payload["error"]["code"] == "RESOURCE_NOT_FOUND"
+    assert payload["error"]["requestId"]
+
+
+def test_recommendations_history_unauthorized_without_session(client) -> None:
+    response = client.get("/api/v1/recommendations/history")
+
+    assert response.status_code == 401
+    payload = response.json()
+    assert payload["error"]["code"] == "UNAUTHORIZED_SESSION"
+
+
+def test_lyrics_current_structure(client) -> None:
+    response = client.get("/api/v1/lyrics/current")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert "lyrics" in payload
+    assert "provider" in payload["lyrics"]
+    assert "isAvailable" in payload["lyrics"]
+    assert "lines" in payload["lyrics"]
+    assert isinstance(payload["lyrics"]["lines"], list)
