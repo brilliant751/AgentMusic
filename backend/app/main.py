@@ -4,6 +4,7 @@ from uuid import uuid4
 from fastapi import FastAPI, Request
 
 from app.api.v1 import router as api_v1_router
+from app.api.v1.ws import router as ws_router
 from app.core.config import get_settings
 from app.core.errors import register_exception_handlers
 from app.core.logging import clear_request_id, configure_logging, set_request_id
@@ -33,6 +34,7 @@ async def request_id_middleware(request: Request, call_next):
 
 register_exception_handlers(app)
 app.include_router(api_v1_router)
+app.include_router(ws_router)
 
 
 @app.get("/health")
