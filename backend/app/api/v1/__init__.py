@@ -10,6 +10,7 @@ from app.db.session import create_session_factory
 from app.repositories.session_repository import SQLiteSessionRepository
 
 from .auth import router as auth_router
+from .agent import router as agent_router
 from .lyrics import router as lyrics_router
 from .playback import router as playback_router
 from .queue import router as queue_router
@@ -17,6 +18,7 @@ from .recommendations import router as recommendations_router
 
 router = APIRouter(prefix="/api/v1")
 router.include_router(auth_router)
+router.include_router(agent_router)
 router.include_router(playback_router)
 router.include_router(queue_router)
 router.include_router(recommendations_router)
