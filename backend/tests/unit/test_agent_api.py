@@ -108,6 +108,15 @@ def test_agent_recommendation_persistence(monkeypatch, tmp_path, client) -> None
     init_db(database_url)
     monkeypatch.setenv("DATABASE_URL", database_url)
 
+    monkeypatch.setattr(
+        "app.modules.agent.service.recommendation_service.generate",
+        lambda **_: {
+            "title": "recs",
+            "prompt": "给我推荐点歌",
+            "tracks": [{"id": "1", "name": "A", "artist": "B", "uri": "spotify:track:1"}],
+        },
+    )
+
     session_id = _seed_session(database_url)
     client.cookies.set("agentmusic_session", session_id)
 
@@ -130,6 +139,15 @@ def test_agent_command_publishes_step_and_final_events(monkeypatch, tmp_path, cl
     database_url = f"sqlite:///{db_path}"
     init_db(database_url)
     monkeypatch.setenv("DATABASE_URL", database_url)
+
+    monkeypatch.setattr(
+        "app.modules.agent.service.recommendation_service.generate",
+        lambda **_: {
+            "title": "recs",
+            "prompt": "推荐一些通勤歌曲",
+            "tracks": [{"id": "1", "name": "A", "artist": "B", "uri": "spotify:track:1"}],
+        },
+    )
 
     published: list[tuple[str, str]] = []
 

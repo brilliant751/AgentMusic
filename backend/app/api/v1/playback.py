@@ -2,11 +2,14 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Request
 from pydantic import BaseModel, Field, model_validator
 
 from app.core.errors import AppError
 from app.modules.music.service import idempotency_store, music_service
+from app.modules.realtime.manager import realtime_manager
+
+from ._session import require_session
 
 router = APIRouter(prefix="/playback", tags=["playback"])
 
@@ -48,22 +51,27 @@ class PlaybackControlRequest(BaseModel):
 
 
 @router.get("/state")
-def get_playback_state() -> dict[str, Any]:
-    return music_service.get_playback_state()
+def get_playback_state(request: Request) -> dict[str, Any]:
+    session = require_session(request)
+    return music_service.get_playback_state(session.user_id)
 
 
 @router.post("/control")
-def control_playback(payload: PlaybackControlRequest) -> dict[str, Any]:
+async def control_playback(payload: PlaybackControlRequest, request: Request) -> dict[str, Any]:
+    session = require_session(request)
     params = payload.model_dump(exclude_none=True)
     action = params.pop("action")
     idempotency_key = params.pop("idempotencyKey", None)
     fingerprint = f"action:{action}|params:{sorted(params.items())}"
 
-    return idempotency_store.execute(
+    result = idempotency_store.execute(
         "POST:/api/v1/playback/control",
         idempotency_key,
         fingerprint,
         music_service.control_playback,
         action,
         params,
+        session.user_id,
     )
+    await realtime_manager.publish("playback", {"type": "playback.updated", "payload": result.get("playback", {})})
+    return result

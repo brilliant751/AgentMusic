@@ -1,6 +1,6 @@
 # Backend
 
-Minimal FastAPI backend service.
+FastAPI backend for AgentMusic.
 
 ## Run locally
 
@@ -9,7 +9,8 @@ cd backend
 python -m venv .venv
 source .venv/bin/activate
 pip install -e .
-uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+cp .env.example .env
+uvicorn app.main:app --host 0.0.0.0 --port 8989 --reload
 ```
 
 ## Health check
@@ -32,15 +33,12 @@ cd backend
 pytest -q
 ```
 
-## Latest verification snapshot (2026-05-17)
+## Real integrations
 
-- Command: `cd backend && pytest -q`
-- Result: `34 passed, 20 warnings in 0.83s`
-- Notes:
-  - Warnings are deprecations (`datetime.utcnow` and Starlette 422 constant rename).
-  - No test failures.
+- Spotify OAuth callback now performs real token exchange and stores tokens in `spotify_tokens`.
+- Music playback and queue can run against Spotify Web API when `MUSIC_PROVIDER=spotify`.
+- Agent planner can run GLM via z.ai official SDK when `AGENT_PROVIDER=glm`.
+- Lyrics endpoint fetches synced lyrics from LRCLIB using current Spotify track.
+- Recommendations can be generated from Spotify recommendation APIs.
 
-## Current scope status
-
-- Backend MVP tasks through agent/websocket flow are implemented and covered by unit tests.
-- Frontend tasks are not started in this repository yet (`frontend/` directory is missing).
+Use `.env.example` as required configuration checklist.

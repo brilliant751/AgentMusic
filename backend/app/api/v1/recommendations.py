@@ -10,8 +10,10 @@ from pydantic import BaseModel, Field
 
 from app.core.errors import AppError
 from app.db.session import create_session_factory
+from app.modules.recommendation_service import recommendation_service
 from app.repositories.recommendation_repository import RecommendationSetRecord, SQLiteRecommendationRepository
-from app.repositories.session_repository import SQLiteSessionRepository
+
+from ._session import require_session
 
 router = APIRouter(prefix="/recommendations", tags=["recommendations"])
 
@@ -28,19 +30,8 @@ class RecommendationHistoryCreateRequest(BaseModel):
     prompt: str | None = Field(default=None, max_length=2000)
 
 
-def _require_session_id(request: Request) -> str:
-    cookie_name = os.getenv("SESSION_COOKIE_NAME", "agentmusic_session")
-    session_id = request.cookies.get(cookie_name)
-    if not session_id:
-        raise AppError(code="UNAUTHORIZED_SESSION", message="Session is not authorized", status_code=401)
-
-    session_factory = create_session_factory(os.getenv("DATABASE_URL", "sqlite:///./agentmusic.db"))
-    with session_factory() as db:
-        session_record = SQLiteSessionRepository(db).get_by_id(session_id)
-
-    if session_record is None:
-        raise AppError(code="UNAUTHORIZED_SESSION", message="Session is not authorized", status_code=401)
-    return session_id
+class RecommendationGenerateRequest(BaseModel):
+    prompt: str | None = Field(default=None, max_length=2000)
 
 
 def _to_response(record: RecommendationSetRecord) -> dict[str, Any]:
@@ -54,12 +45,31 @@ def _to_response(record: RecommendationSetRecord) -> dict[str, Any]:
     }
 
 
-@router.get("/history")
-def list_history(request: Request) -> dict[str, Any]:
-    session_id = _require_session_id(request)
+@router.post("/generate")
+def generate(payload: RecommendationGenerateRequest, request: Request) -> dict[str, Any]:
+    session = require_session(request)
+    generated = recommendation_service.generate(user_id=session.user_id, prompt=payload.prompt)
+
     session_factory = create_session_factory(os.getenv("DATABASE_URL", "sqlite:///./agentmusic.db"))
     with session_factory() as db:
-        records = SQLiteRecommendationRepository(db).list_by_session_id(session_id)
+        created = SQLiteRecommendationRepository(db).add(
+            RecommendationSetRecord(
+                id=None,
+                session_id=session.id,
+                recommendations_json=json.dumps(generated),
+                created_at=datetime.utcnow(),
+            )
+        )
+
+    return _to_response(created)
+
+
+@router.get("/history")
+def list_history(request: Request) -> dict[str, Any]:
+    session = require_session(request)
+    session_factory = create_session_factory(os.getenv("DATABASE_URL", "sqlite:///./agentmusic.db"))
+    with session_factory() as db:
+        records = SQLiteRecommendationRepository(db).list_by_session_id(session.id)
 
     items = [_to_response(record) for record in records]
     return {"items": items, "total": len(items)}
@@ -67,7 +77,7 @@ def list_history(request: Request) -> dict[str, Any]:
 
 @router.post("/history")
 def create_history(payload: RecommendationHistoryCreateRequest, request: Request) -> dict[str, Any]:
-    session_id = _require_session_id(request)
+    session = require_session(request)
     now = datetime.utcnow()
     stored_payload = {
         "title": payload.title,
@@ -80,7 +90,7 @@ def create_history(payload: RecommendationHistoryCreateRequest, request: Request
         created = SQLiteRecommendationRepository(db).add(
             RecommendationSetRecord(
                 id=None,
-                session_id=session_id,
+                session_id=session.id,
                 recommendations_json=json.dumps(stored_payload),
                 created_at=now,
             )
@@ -91,10 +101,10 @@ def create_history(payload: RecommendationHistoryCreateRequest, request: Request
 
 @router.get("/history/{recommendation_id}")
 def get_history_detail(recommendation_id: int, request: Request) -> dict[str, Any]:
-    session_id = _require_session_id(request)
+    session = require_session(request)
     session_factory = create_session_factory(os.getenv("DATABASE_URL", "sqlite:///./agentmusic.db"))
     with session_factory() as db:
-        record = SQLiteRecommendationRepository(db).get_by_id_and_session_id(recommendation_id, session_id)
+        record = SQLiteRecommendationRepository(db).get_by_id_and_session_id(recommendation_id, session.id)
 
     if record is None:
         raise AppError(code="RESOURCE_NOT_FOUND", message="Recommendation history not found", status_code=404)

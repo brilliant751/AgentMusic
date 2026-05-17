@@ -28,7 +28,7 @@ describe('api client and ws client minimal behaviors', () => {
     await apiClient.sendPlaybackControl('set_volume', { volumePercent: 77 })
 
     expect(fetchMock).toHaveBeenCalledTimes(1)
-    expect(fetchMock.mock.calls[0]?.[0]).toBe('/api/v1/playback/control')
+    expect(fetchMock.mock.calls[0]?.[0]).toBe('http://127.0.0.1:8989/api/v1/playback/control')
     expect(fetchMock.mock.calls[0]?.[1]).toMatchObject({ method: 'POST' })
     expect(fetchMock.mock.calls[0]?.[1]?.body).toBe(
       JSON.stringify({ action: 'set_volume', volumePercent: 77 }),
@@ -73,7 +73,7 @@ describe('api client and ws client minimal behaviors', () => {
     client.connect()
 
     const socket = MockWebSocket.instances[0]
-    expect(socket?.url).toBe('ws://localhost:5173/ws')
+    expect(socket?.url).toBe('ws://127.0.0.1:8989/ws')
 
     socket?.onopen?.()
     expect(socket?.sent[0]).toBe(

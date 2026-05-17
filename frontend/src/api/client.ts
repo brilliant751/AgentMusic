@@ -31,6 +31,16 @@ export interface AgentCommandResponse {
   status: 'accepted'
 }
 
+export interface AuthMeResponse {
+  auth: { connected: boolean }
+  user: { id: string }
+}
+
+export interface AuthLoginResponse {
+  authorizeUrl: string
+  state: string
+}
+
 export interface LyricsPayload {
   provider: string
   isAvailable: boolean
@@ -40,6 +50,21 @@ export interface LyricsPayload {
     artist: string | null
   }
   lines: Array<{ startMs: number; endMs: number; text: string }>
+}
+
+export interface RecommendationTrack {
+  id: string
+  name: string
+  artist: string
+  uri?: string
+}
+
+export interface RecommendationHistoryItem {
+  id: number
+  title: string
+  prompt: string | null
+  tracks: RecommendationTrack[]
+  createdAt: string
 }
 
 const apiBase = (import.meta.env.VITE_API_BASE_URL as string | undefined) ?? ''
@@ -76,6 +101,14 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export const apiClient = {
+  async getMe(): Promise<AuthMeResponse> {
+    return request<AuthMeResponse>('/api/v1/me')
+  },
+
+  async loginSpotify(): Promise<AuthLoginResponse> {
+    return request<AuthLoginResponse>('/api/v1/auth/login', { method: 'POST' })
+  },
+
   async sendAgentCommand(text: string): Promise<AgentCommandResponse> {
     return request<AgentCommandResponse>('/api/v1/agent/command', {
       method: 'POST',
@@ -108,6 +141,13 @@ export const apiClient = {
   async getCurrentLyrics(): Promise<LyricsPayload> {
     const payload = await request<{ lyrics: LyricsPayload }>('/api/v1/lyrics/current')
     return payload.lyrics
+  },
+
+  async generateRecommendations(prompt?: string): Promise<RecommendationHistoryItem> {
+    return request<RecommendationHistoryItem>('/api/v1/recommendations/generate', {
+      method: 'POST',
+      body: JSON.stringify({ prompt }),
+    })
   },
 }
 

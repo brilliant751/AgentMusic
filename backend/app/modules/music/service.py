@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import time
 from threading import Lock
 from typing import Any
@@ -7,6 +8,7 @@ from typing import Any
 from app.core.errors import AppError
 
 from .mock_adapter import MockMusicService
+from .spotify_adapter import SpotifyMusicService
 
 
 class IdempotencyStore:
@@ -48,5 +50,10 @@ class IdempotencyStore:
             self._store = {}
 
 
-music_service = MockMusicService()
+provider = os.getenv("MUSIC_PROVIDER", "mock").strip().lower()
+if provider == "spotify":
+    music_service = SpotifyMusicService()
+else:
+    music_service = MockMusicService()
+
 idempotency_store = IdempotencyStore()

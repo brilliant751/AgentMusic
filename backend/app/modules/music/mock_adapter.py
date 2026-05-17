@@ -27,10 +27,10 @@ class MockMusicService(MusicService):
     def reset(self) -> None:
         self.__init__()
 
-    def get_playback_state(self) -> dict[str, Any]:
+    def get_playback_state(self, user_id: str | None = None) -> dict[str, Any]:
         return {"playback": dict(self._state)}
 
-    def control_playback(self, action: str, params: dict[str, Any]) -> dict[str, Any]:
+    def control_playback(self, action: str, params: dict[str, Any], user_id: str | None = None) -> dict[str, Any]:
         if action == "play":
             self._state["isPlaying"] = True
         elif action == "pause":
@@ -62,10 +62,10 @@ class MockMusicService(MusicService):
 
         return {"ok": True, "playback": dict(self._state)}
 
-    def get_queue(self) -> dict[str, Any]:
+    def get_queue(self, user_id: str | None = None) -> dict[str, Any]:
         return {"items": list(self._queue), "total": len(self._queue)}
 
-    def add_queue_item(self, uri: str) -> dict[str, Any]:
+    def add_queue_item(self, uri: str, user_id: str | None = None) -> dict[str, Any]:
         item = {
             "queueItemId": str(uuid4()),
             "uri": uri,
@@ -73,7 +73,7 @@ class MockMusicService(MusicService):
         self._queue.append(item)
         return item
 
-    def remove_queue_item(self, queue_item_id: str) -> dict[str, Any]:
+    def remove_queue_item(self, queue_item_id: str, user_id: str | None = None) -> dict[str, Any]:
         removed = False
         kept: list[dict[str, Any]] = []
         for item in self._queue:
@@ -84,7 +84,7 @@ class MockMusicService(MusicService):
         self._queue = kept
         return {"removed": removed}
 
-    def clear_queue(self) -> dict[str, Any]:
+    def clear_queue(self, user_id: str | None = None) -> dict[str, Any]:
         count = len(self._queue)
         self._queue = []
         return {"cleared": count}

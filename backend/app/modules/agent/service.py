@@ -1,12 +1,14 @@
 from __future__ import annotations
 
 import json
+import os
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
 from app.core.errors import AppError
 from app.modules.music.service import music_service
+from app.modules.recommendation_service import recommendation_service
 from app.repositories.chat_history_repository import ChatMessageRecord, ChatHistoryRepository
 from app.repositories.recommendation_repository import RecommendationRepository, RecommendationSetRecord
 
@@ -26,7 +28,7 @@ class AgentPlan:
     final_text: str
 
 
-class AgentCommandService:
+class DeterministicPlanner:
     def plan(self, text: str) -> AgentPlan:
         normalized = text.strip()
         if not normalized:
@@ -52,6 +54,20 @@ class AgentCommandService:
             status_code=400,
         )
 
+
+class AgentCommandService:
+    def __init__(self) -> None:
+        provider = os.getenv("AGENT_PROVIDER", "rule").strip().lower()
+        if provider == "glm":
+            from .glm_planner import GLMPlanner
+            self._planner: Any = GLMPlanner()
+        else:
+            self._planner = DeterministicPlanner()
+
+    def plan(self, text: str) -> AgentPlan:
+        planned = self._planner.plan(text)
+        return AgentPlan(tools=planned.tools, final_text=planned.final_text)
+
     def ensure_tools_allowed(self, tools: list[str]) -> None:
         for tool in tools:
             if tool not in ALLOWED_TOOLS:
@@ -65,6 +81,7 @@ class AgentCommandService:
         self,
         *,
         session_id: str,
+        user_id: str,
         text: str,
         chat_repo: ChatHistoryRepository,
         recommendation_repo: RecommendationRepository,
@@ -80,19 +97,19 @@ class AgentCommandService:
         for tool in plan.tools:
             step_result: dict[str, Any] = {"ok": True}
             if tool == "next_track":
-                step_result = music_service.control_playback("next", {})
+                step_result = music_service.control_playback("next", {}, user_id)
             elif tool == "previous_track":
-                step_result = music_service.control_playback("previous", {})
+                step_result = music_service.control_playback("previous", {}, user_id)
             elif tool == "pause_playback":
-                step_result = music_service.control_playback("pause", {})
+                step_result = music_service.control_playback("pause", {}, user_id)
             elif tool == "start_playback":
-                step_result = music_service.control_playback("play", {})
+                step_result = music_service.control_playback("play", {}, user_id)
             elif tool == "generate_recommendations":
-                recommendation_payload = self._generate_recommendations()
+                recommendation_payload = recommendation_service.generate(user_id=user_id, prompt=text)
                 step_result = recommendation_payload
             elif tool == "save_recommendation_set":
                 if recommendation_payload is None:
-                    recommendation_payload = self._generate_recommendations()
+                    recommendation_payload = recommendation_service.generate(user_id=user_id, prompt=text)
                 created = recommendation_repo.add(
                     RecommendationSetRecord(
                         id=None,
@@ -113,6 +130,10 @@ class AgentCommandService:
                 }
             )
 
+            playback = step_result.get("playback")
+            if isinstance(playback, dict):
+                events.append({"type": "playback.updated", "payload": playback})
+
         chat_repo.add(
             ChatMessageRecord(
                 session_id=session_id,
@@ -130,17 +151,6 @@ class AgentCommandService:
         }
         events.append(final_event)
         return plan.final_text, events
-
-    @staticmethod
-    def _generate_recommendations() -> dict[str, Any]:
-        return {
-            "title": "Agent Picks",
-            "tracks": [
-                {"id": "rec-1", "name": "Mock Sunrise", "artist": "Agent Band"},
-                {"id": "rec-2", "name": "Mock Night Ride", "artist": "Agent Band"},
-                {"id": "rec-3", "name": "Mock Drift", "artist": "Agent Band"},
-            ],
-        }
 
 
 agent_command_service = AgentCommandService()

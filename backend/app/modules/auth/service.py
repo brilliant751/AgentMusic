@@ -2,16 +2,19 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import json
 import os
 import secrets
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 from threading import Lock
 from urllib.parse import urlencode
 from uuid import uuid4
 
 from app.core.errors import AppError
+from app.modules.spotify_client import spotify_client
 from app.repositories.session_repository import SessionRecord, SQLiteSessionRepository
+from app.repositories.spotify_token_repository import SpotifyTokenRecord, SQLiteSpotifyTokenRepository
 
 
 @dataclass(frozen=True)
@@ -39,6 +42,9 @@ class AuthService:
         redirect_uri = os.getenv("SPOTIFY_REDIRECT_URI", "http://127.0.0.1:8000/api/v1/auth/callback")
         scope = os.getenv("SPOTIFY_SCOPE", "")
 
+        if not client_id:
+            raise AppError(code="SPOTIFY_CLIENT_CONFIG_MISSING", message="Spotify client id is not configured", status_code=500)
+
         state = secrets.token_urlsafe(24)
         code_verifier = secrets.token_urlsafe(64)
         code_challenge = _pkce_challenge(code_verifier)
@@ -48,7 +54,7 @@ class AuthService:
             self._pending[state] = PendingAuth(
                 state=state,
                 code_verifier=code_verifier,
-                created_at=datetime.now(UTC),
+                created_at=datetime.utcnow(),
             )
 
         params = {
@@ -79,23 +85,39 @@ class AuthService:
         if required_scope:
             require_scopes(scope or "", required_scope.split(" "))
 
-        repo = SQLiteSessionRepository(db)
+        token = spotify_client.exchange_code_for_token(code=code, code_verifier=pending.code_verifier)
+        profile = spotify_client.get_current_user_profile(token.access_token)
+        user_id = str(profile.get("id") or "")
+        if not user_id:
+            raise AppError(code="SPOTIFY_PROFILE_INVALID", message="Spotify user profile missing id", status_code=502)
+
+        token_repo = SQLiteSpotifyTokenRepository(db)
+        token_repo.upsert(
+            SpotifyTokenRecord(
+                user_id=user_id,
+                access_token=token.access_token,
+                refresh_token=token.refresh_token,
+                expires_at=token.expires_at,
+                scope=token.scope,
+            )
+        )
+
         session_id = str(uuid4())
-        user_id = f"spotify-user-{hashlib.sha256(code.encode('utf-8')).hexdigest()[:12]}"
-        repo.create(
+        session_repo = SQLiteSessionRepository(db)
+        session_repo.create(
             SessionRecord(
                 id=session_id,
                 user_id=user_id,
-                started_at=datetime.now(UTC),
+                started_at=datetime.utcnow(),
                 ended_at=None,
-                metadata_json='{"provider":"spotify","mode":"placeholder"}',
+                metadata_json=json.dumps({"provider": "spotify", "mode": "real"}),
             )
         )
 
         return CallbackResult(session_id=session_id, user_id=user_id)
 
     def _cleanup_expired_locked(self) -> None:
-        now = datetime.now(UTC)
+        now = datetime.utcnow()
         expired_states = [
             state
             for state, pending in self._pending.items()
@@ -107,7 +129,7 @@ class AuthService:
 
 def require_scopes(granted_scope: str, required_scopes: list[str]) -> None:
     granted = set(filter(None, granted_scope.split(" ")))
-    missing = [scope for scope in required_scopes if scope not in granted]
+    missing = [scope for scope in required_scopes if scope and scope not in granted]
     if missing:
         raise AppError(
             code="SPOTIFY_SCOPE_MISSING",

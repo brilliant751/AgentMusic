@@ -103,7 +103,18 @@ def test_recommendations_history_unauthorized_without_session(client) -> None:
     assert payload["error"]["code"] == "UNAUTHORIZED_SESSION"
 
 
-def test_lyrics_current_structure(client) -> None:
+def test_lyrics_current_structure(monkeypatch, tmp_path, client) -> None:
+    db_path = tmp_path / "lyrics_current.db"
+    database_url = f"sqlite:///{db_path}"
+    init_db(database_url)
+    monkeypatch.setenv("DATABASE_URL", database_url)
+
+    session_id = _seed_session(database_url)
+    client.cookies.set("agentmusic_session", session_id)
+
+    monkeypatch.setattr("app.api.v1.lyrics.get_valid_access_token", lambda *_: "token")
+    monkeypatch.setattr("app.api.v1.lyrics.spotify_client.get_playback_state", lambda *_: {})
+
     response = client.get("/api/v1/lyrics/current")
 
     assert response.status_code == 200

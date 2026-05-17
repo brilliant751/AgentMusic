@@ -1,3 +1,4 @@
+from datetime import datetime, timedelta
 from pathlib import Path
 import sys
 
@@ -36,13 +37,23 @@ def test_callback_sets_cookie_and_redirect(monkeypatch, tmp_path) -> None:
     monkeypatch.setenv("DATABASE_URL", database_url)
     monkeypatch.setenv("SESSION_COOKIE_NAME", "agentmusic_session")
     monkeypatch.setenv("FRONTEND_REDIRECT_URL", "http://127.0.0.1:5173/auth/callback")
+    monkeypatch.setenv("SPOTIFY_CLIENT_ID", "client-123")
+
+    class _Token:
+        access_token = "acc"
+        refresh_token = "ref"
+        expires_at = datetime.utcnow() + timedelta(hours=1)
+        scope = "user-read-email"
+
+    monkeypatch.setattr("app.modules.auth.service.spotify_client.exchange_code_for_token", lambda **_: _Token())
+    monkeypatch.setattr("app.modules.auth.service.spotify_client.get_current_user_profile", lambda *_: {"id": "spotify-user-1"})
 
     login_response = client.post("/api/v1/auth/login")
     state = login_response.json()["state"]
 
     response = client.get(
         "/api/v1/auth/callback",
-        params={"state": state, "code": "placeholder-auth-code"},
+        params={"state": state, "code": "placeholder-auth-code", "scope": "user-read-email"},
         follow_redirects=False,
     )
 
@@ -71,6 +82,7 @@ def test_callback_scope_missing_returns_expected_error(monkeypatch, tmp_path) ->
 
     monkeypatch.setenv("DATABASE_URL", database_url)
     monkeypatch.setenv("SPOTIFY_SCOPE", "user-read-email playlist-read-private")
+    monkeypatch.setenv("SPOTIFY_CLIENT_ID", "client-123")
 
     login_response = client.post("/api/v1/auth/login")
     state = login_response.json()["state"]
@@ -122,13 +134,23 @@ def test_callback_sets_secure_cookie_when_enabled(monkeypatch, tmp_path) -> None
 
     monkeypatch.setenv("DATABASE_URL", database_url)
     monkeypatch.setenv("SESSION_COOKIE_SECURE", "true")
+    monkeypatch.setenv("SPOTIFY_CLIENT_ID", "client-123")
+
+    class _Token:
+        access_token = "acc"
+        refresh_token = "ref"
+        expires_at = datetime.utcnow() + timedelta(hours=1)
+        scope = "user-read-email"
+
+    monkeypatch.setattr("app.modules.auth.service.spotify_client.exchange_code_for_token", lambda **_: _Token())
+    monkeypatch.setattr("app.modules.auth.service.spotify_client.get_current_user_profile", lambda *_: {"id": "spotify-user-1"})
 
     login_response = client.post("/api/v1/auth/login")
     state = login_response.json()["state"]
 
     response = client.get(
         "/api/v1/auth/callback",
-        params={"state": state, "code": "placeholder-auth-code"},
+        params={"state": state, "code": "placeholder-auth-code", "scope": "user-read-email"},
         follow_redirects=False,
     )
 
