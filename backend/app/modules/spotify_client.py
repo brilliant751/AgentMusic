@@ -65,20 +65,25 @@ class SpotifyClient:
             raise
 
     def control_playback(self, access_token: str, action: str, params: dict[str, Any]) -> None:
-        mapping = {
-            "play": ("PUT", "/me/player/play", None),
-            "pause": ("PUT", "/me/player/pause", None),
-            "next": ("POST", "/me/player/next", None),
-            "previous": ("POST", "/me/player/previous", None),
-            "seek_position": ("PUT", "/me/player/seek", {"position_ms": int(params["positionMs"])}),
-            "set_volume": ("PUT", "/me/player/volume", {"volume_percent": int(params["volumePercent"])}),
-            "set_repeat_mode": ("PUT", "/me/player/repeat", {"state": str(params["repeatMode"])}),
-            "set_shuffle": ("PUT", "/me/player/shuffle", {"state": bool(params["shuffle"])}),
-        }
-        if action not in mapping:
+        if action == "play":
+            method, path, query = "PUT", "/me/player/play", None
+        elif action == "pause":
+            method, path, query = "PUT", "/me/player/pause", None
+        elif action == "next":
+            method, path, query = "POST", "/me/player/next", None
+        elif action == "previous":
+            method, path, query = "POST", "/me/player/previous", None
+        elif action == "seek_position":
+            method, path, query = "PUT", "/me/player/seek", {"position_ms": int(params["positionMs"])}
+        elif action == "set_volume":
+            method, path, query = "PUT", "/me/player/volume", {"volume_percent": int(params["volumePercent"])}
+        elif action == "set_repeat_mode":
+            method, path, query = "PUT", "/me/player/repeat", {"state": str(params["repeatMode"])}
+        elif action == "set_shuffle":
+            method, path, query = "PUT", "/me/player/shuffle", {"state": bool(params["shuffle"])}
+        else:
             raise AppError(code="UNSUPPORTED_PLAYBACK_ACTION", message=f"Unsupported action: {action}", status_code=400)
 
-        method, path, query = mapping[action]
         self._request_api(method, path, access_token=access_token, query=query, allow_no_content=True)
 
     def get_queue(self, access_token: str) -> dict[str, Any]:
@@ -123,7 +128,7 @@ class SpotifyClient:
             "Authorization": f"Basic {self._client_credentials_b64()}",
         }
 
-        with httpx.Client(timeout=20.0) as client:
+        with httpx.Client(timeout=20.0, trust_env=False) as client:
             response = client.post(self._token_url, data=data, headers=headers)
 
         if response.status_code >= 400:
@@ -148,7 +153,7 @@ class SpotifyClient:
     ) -> dict[str, Any]:
         headers = {"Authorization": f"Bearer {access_token}"}
         url = f"{self._api_base}{path}"
-        with httpx.Client(timeout=20.0) as client:
+        with httpx.Client(timeout=20.0, trust_env=False) as client:
             response = client.request(method, url, params=query, json=json_body, headers=headers)
 
         if allow_no_content and response.status_code in (200, 202, 204):
@@ -156,7 +161,7 @@ class SpotifyClient:
 
         if response.status_code >= 400:
             detail = self._safe_json(response)
-            status = 401 if response.status_code == 401 else 502
+            status = response.status_code if response.status_code in (401, 403, 404, 429) else 502
             raise AppError(
                 code="SPOTIFY_API_ERROR",
                 message=f"Spotify API failed ({response.status_code}): {detail.get('error', {}).get('message') or response.text}",

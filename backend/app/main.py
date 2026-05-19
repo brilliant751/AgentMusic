@@ -5,11 +5,7 @@ from uuid import uuid4
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
-
-from app.api.v1 import router as api_v1_router
-from app.api.v1.ws import router as ws_router
-from app.core.config import get_settings
-from app.core.errors import register_exception_handlers
+from dotenv import load_dotenv
 from app.core.logging import clear_request_id, configure_logging, set_request_id
 
 configure_logging()
@@ -21,21 +17,17 @@ def _load_local_env_file() -> None:
     if not env_path.exists():
         return
 
-    for line in env_path.read_text(encoding="utf-8").splitlines():
-        stripped = line.strip()
-        if not stripped or stripped.startswith("#") or "=" not in stripped:
-            continue
-        key, value = stripped.split("=", 1)
-        key = key.strip()
-        if not key:
-            continue
-        current = os.environ.get(key)
-        if current is not None and current != "":
-            continue
-        os.environ[key] = value.strip()
+    load_dotenv(env_path, override=False)
 
 
 _load_local_env_file()
+
+from app.api.v1 import router as api_v1_router
+from app.api.v1.ws import router as ws_router
+from app.core.config import get_settings
+from app.core.errors import register_exception_handlers
+from app.db.models import Base
+from app.db.session import create_sqlite_engine
 
 app = FastAPI()
 
@@ -56,6 +48,10 @@ app.add_middleware(
 # Load centralized config once at startup.
 settings = get_settings()
 logger.info("Config loaded (DATABASE_URL + SPOTIFY_*/GLM_*/SESSION_* envs)")
+
+engine = create_sqlite_engine(settings.database_url)
+Base.metadata.create_all(bind=engine)
+logger.info("Database schema ensured")
 
 
 @app.middleware("http")

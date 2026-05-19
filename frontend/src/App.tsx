@@ -119,7 +119,9 @@ function App() {
         <div className="auth-box">
           <p>Status: <strong>{authStatus}</strong></p>
           <p>User: {authUserId ?? 'not connected'}</p>
-          <button type="button" onClick={() => void handleSpotifyConnect()}>Connect Spotify</button>
+          <button type="button" onClick={() => void handleSpotifyConnect()}>
+            {authStatus === 'authenticated' ? 'Reconnect Spotify' : 'Connect Spotify'}
+          </button>
         </div>
       </header>
 

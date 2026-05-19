@@ -81,11 +81,12 @@ class AuthService:
         if pending is None:
             raise AppError(code="SPOTIFY_AUTH_STATE_INVALID", message="Spotify auth state is invalid")
 
+        token = spotify_client.exchange_code_for_token(code=code, code_verifier=pending.code_verifier)
         required_scope = os.getenv("SPOTIFY_SCOPE", "")
         if required_scope:
-            require_scopes(scope or "", required_scope.split(" "))
-
-        token = spotify_client.exchange_code_for_token(code=code, code_verifier=pending.code_verifier)
+            granted_scope = token.scope or scope or ""
+            if granted_scope.strip():
+                require_scopes(granted_scope, required_scope.split(" "))
         profile = spotify_client.get_current_user_profile(token.access_token)
         user_id = str(profile.get("id") or "")
         if not user_id:

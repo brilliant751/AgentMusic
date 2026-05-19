@@ -50,7 +50,7 @@ class IdempotencyStore:
             self._store = {}
 
 
-provider = os.getenv("MUSIC_PROVIDER", "mock").strip().lower()
+provider = os.getenv("MUSIC_PROVIDER", "spotify").strip().lower()
 if provider == "spotify":
     music_service = SpotifyMusicService()
 else:
