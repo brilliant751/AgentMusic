@@ -5,12 +5,14 @@ interface Track {
   id: string
   title: string
   artist: string
+  imageUrl?: string | null
 }
 
 interface PlaybackEventTrack {
   id?: unknown
   name?: unknown
   artists?: unknown
+  imageUrl?: unknown
 }
 
 interface PlaybackStoreState {
@@ -25,12 +27,15 @@ interface PlaybackStoreState {
   setProgressMs: (progressMs: number) => void
   loadPlaybackState: () => Promise<void>
   sendControl: (action: PlaybackAction, params?: Record<string, unknown>) => Promise<void>
+  togglePlayPause: () => Promise<void>
   commitSeek: (targetMs: number) => Promise<void>
   applyPlaybackUpdated: (payload: Record<string, unknown>) => void
   setPlaybackError: (message: string | null) => void
+  playTrack: (trackId: string) => Promise<void>
 }
 
 const clamp = (value: number, min: number, max: number): number => Math.min(max, Math.max(min, value))
+const delay = (ms: number): Promise<void> => new Promise((resolve) => window.setTimeout(resolve, ms))
 
 const mapTrack = (state: PlaybackState): Track | null => {
   if (!state.currentTrack) {
@@ -41,6 +46,7 @@ const mapTrack = (state: PlaybackState): Track | null => {
     id: state.currentTrack.id,
     title: state.currentTrack.name,
     artist: state.currentTrack.artists.join(', '),
+    imageUrl: state.currentTrack.imageUrl ?? null,
   }
 }
 
@@ -57,6 +63,7 @@ const mapEventTrack = (track: PlaybackEventTrack): Track | null => {
     id: track.id,
     title: track.name,
     artist: artists.join(', '),
+    imageUrl: typeof track.imageUrl === 'string' ? track.imageUrl : null,
   }
 }
 
@@ -101,14 +108,56 @@ export const usePlaybackStore = create<PlaybackStoreState>()((set, get) => ({
   sendControl: async (action, params) => {
     set({ isLoading: true, error: null })
     try {
+      const previousTrackId = get().currentTrack?.id ?? null
       const playback = await apiClient.sendPlaybackControl(action, params)
       set(applyPlaybackState(playback))
+
+      // Spotify playback state may lag right after control calls; reconcile briefly.
+      if (action === 'play' || action === 'pause') {
+        const expectedIsPlaying = action === 'play'
+        if (playback.isPlaying !== expectedIsPlaying) {
+          for (let attempt = 0; attempt < 3; attempt += 1) {
+            await delay(220)
+            const latest = await apiClient.getPlaybackState()
+            set(applyPlaybackState(latest))
+            if (latest.isPlaying === expectedIsPlaying) {
+              break
+            }
+          }
+        }
+      }
+
+      // Track info can lag after skip/play commands; poll briefly until track changes.
+      if (action === 'next' || action === 'previous' || action === 'play') {
+        const hasTrackSwitchIntent =
+          action !== 'play' || Boolean(params?.offsetUri || params?.contextUri || params?.uris)
+        const returnedTrackId = playback.currentTrack?.id ?? null
+        if (hasTrackSwitchIntent && previousTrackId && returnedTrackId === previousTrackId) {
+          for (let attempt = 0; attempt < 4; attempt += 1) {
+            await delay(220)
+            const latest = await apiClient.getPlaybackState()
+            set(applyPlaybackState(latest))
+            const latestTrackId = latest.currentTrack?.id ?? null
+            if (latestTrackId && latestTrackId !== previousTrackId) {
+              break
+            }
+          }
+        }
+      }
     } catch (error) {
       set({
         isLoading: false,
         error: error instanceof Error ? error.message : 'Failed to control playback',
       })
       throw error
+    }
+  },
+  togglePlayPause: async () => {
+    const action: PlaybackAction = get().isPlaying ? 'pause' : 'play'
+    try {
+      await get().sendControl(action)
+    } catch {
+      // Keep current icon/state unchanged on request failure.
     }
   },
   commitSeek: async (targetMs) => {
@@ -141,5 +190,11 @@ export const usePlaybackStore = create<PlaybackStoreState>()((set, get) => ({
   },
   setPlaybackError: (message) => {
     set({ error: message, isLoading: false })
+  },
+  playTrack: async (trackId) => {
+    if (!trackId) {
+      return
+    }
+    await get().sendControl('play', { uris: [`spotify:track:${trackId}`] })
   },
 }))

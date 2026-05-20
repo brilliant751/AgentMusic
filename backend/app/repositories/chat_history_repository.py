@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime
+import json
 from typing import Protocol
 
 from sqlalchemy import select
@@ -23,6 +24,8 @@ class ChatHistoryRepository(Protocol):
     def add(self, record: ChatMessageRecord) -> ChatMessageRecord: ...
 
     def list_by_session_id(self, session_id: str) -> list[ChatMessageRecord]: ...
+
+    def save_companion_turn(self, session_id: str, payload: dict) -> ChatMessageRecord: ...
 
 
 class SQLiteChatHistoryRepository(ChatHistoryRepository):
@@ -51,6 +54,16 @@ class SQLiteChatHistoryRepository(ChatHistoryRepository):
             .order_by(ChatHistoryModel.created_at.asc(), ChatHistoryModel.id.asc())
         )
         return [self._to_record(m) for m in self._db.execute(stmt).scalars().all()]
+
+    def save_companion_turn(self, session_id: str, payload: dict) -> ChatMessageRecord:
+        return self.add(
+            ChatMessageRecord(
+                session_id=session_id,
+                role="assistant",
+                content=json.dumps(payload, ensure_ascii=False),
+                created_at=datetime.utcnow(),
+            )
+        )
 
     @staticmethod
     def _to_record(model: ChatHistoryModel) -> ChatMessageRecord:

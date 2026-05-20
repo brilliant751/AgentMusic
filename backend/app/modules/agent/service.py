@@ -9,8 +9,10 @@ from datetime import datetime
 from typing import Any
 
 from app.core.errors import AppError
+from app.modules.companion.orchestrator import CompanionOrchestrator
 from app.modules.music.service import music_service
 from app.modules.recommendation_service import recommendation_service
+from app.modules.spotify_client import get_valid_access_token, spotify_client
 from app.repositories.chat_history_repository import ChatMessageRecord, ChatHistoryRepository
 from app.repositories.recommendation_repository import RecommendationRepository, RecommendationSetRecord
 
@@ -21,6 +23,8 @@ ALLOWED_TOOLS = {
     "previous_track",
     "pause_playback",
     "start_playback",
+    "search_and_play_track",
+    "get_user_playlists",
     "generate_recommendations",
     "save_recommendation_set",
 }
@@ -43,10 +47,20 @@ class DeterministicPlanner:
                 tools=["generate_recommendations", "save_recommendation_set"],
                 final_text="已为你生成推荐列表。",
             )
+        if "歌单" in normalized or "playlist" in normalized.lower():
+            if any(keyword in normalized for keyword in ("生成", "创建", "做", "定制")):
+                return AgentPlan(
+                    tools=["generate_recommendations", "save_recommendation_set"],
+                    final_text="已根据你的需求生成歌单。",
+                )
+            return AgentPlan(tools=["get_user_playlists"], final_text="已帮你获取当前账号歌单。")
         if "下一首" in normalized:
             return AgentPlan(tools=["next_track"], final_text="已切换到下一首。")
         if "暂停" in normalized:
             return AgentPlan(tools=["pause_playback"], final_text="已暂停播放。")
+        play_query = AgentCommandService._extract_play_query(normalized)
+        if play_query:
+            return AgentPlan(tools=["search_and_play_track"], final_text=f"正在为你播放 {play_query}。")
         if "播放" in normalized:
             return AgentPlan(tools=["start_playback"], final_text="已开始播放。")
         if "上一首" in normalized:
@@ -73,6 +87,15 @@ class AgentCommandService:
             self._use_glm = False
 
     @staticmethod
+    def _extract_play_query(text: str) -> str | None:
+        stripped = text.strip()
+        match = re.search(r"(?:播放|放|来一首|听)\s*[:：]?\s*(.+)$", stripped, re.IGNORECASE)
+        if match:
+            candidate = match.group(1).strip(" 。！!？?")
+            return candidate or None
+        return None
+
+    @staticmethod
     def _is_conversational_query(text: str) -> bool:
         normalized = text.strip().lower()
         if not normalized:
@@ -96,7 +119,7 @@ class AgentCommandService:
             logger.info("Detected conversational/meta query, returning answer without tool execution")
             return AgentPlan(
                 tools=[],
-                final_text="我可以帮你控制音乐播放，比如播放、暂停、切歌、调节播放，以及生成和保存推荐列表。你也可以直接告诉我你想听什么。",
+                final_text="我可以帮你控制音乐播放，比如播放、暂停、切歌、调节播放，获取你的歌单，以及生成和保存推荐列表。你也可以直接告诉我你想听什么。",
             )
 
         if not self._use_glm:
@@ -136,6 +159,32 @@ class AgentCommandService:
                     status_code=400,
                 )
 
+    def _search_and_play_track(self, user_id: str, text: str) -> dict[str, Any]:
+        query = self._extract_play_query(text)
+        if not query:
+            raise AppError(code="TRACK_QUERY_MISSING", message="Please provide a track name to play", status_code=400)
+        access_token = get_valid_access_token(user_id)
+        search = spotify_client.search_track(access_token, query, limit=1)
+        items = (((search.get("tracks") or {}).get("items")) or [])
+        if not items:
+            raise AppError(code="TRACK_NOT_FOUND", message=f"No track found for query: {query}", status_code=404)
+        first = items[0] if isinstance(items[0], dict) else {}
+        uri = first.get("uri")
+        if not isinstance(uri, str) or not uri:
+            raise AppError(code="TRACK_URI_MISSING", message="Found track has no playable URI", status_code=502)
+        step_result = music_service.control_playback("play", {"uris": [uri]}, user_id)
+        track_name = first.get("name")
+        artists = [artist.get("name") for artist in first.get("artists", []) if isinstance(artist, dict) and artist.get("name")]
+        return {
+            "track": {
+                "id": first.get("id"),
+                "uri": uri,
+                "name": track_name,
+                "artists": artists,
+            },
+            **step_result,
+        }
+
     def execute(
         self,
         *,
@@ -165,6 +214,10 @@ class AgentCommandService:
                 step_result = music_service.control_playback("pause", {}, user_id)
             elif tool == "start_playback":
                 step_result = music_service.control_playback("play", {}, user_id)
+            elif tool == "search_and_play_track":
+                step_result = self._search_and_play_track(user_id, text)
+            elif tool == "get_user_playlists":
+                step_result = music_service.get_playlists(user_id=user_id, limit=20, offset=0)
             elif tool == "generate_recommendations":
                 recommendation_payload = recommendation_service.generate(user_id=user_id, prompt=text)
                 step_result = recommendation_payload
@@ -212,6 +265,33 @@ class AgentCommandService:
         }
         events.append(final_event)
         return plan.final_text, events
+
+    def build_companion_response(self, *, user_id: str, text: str) -> dict[str, Any]:
+        recommendation_payload = recommendation_service.generate(user_id=user_id, prompt=text)
+        tracks = recommendation_payload.get("tracks", []) if isinstance(recommendation_payload, dict) else []
+
+        recs: list[dict[str, Any]] = []
+        for track in tracks:
+            if not isinstance(track, dict):
+                continue
+            recs.append(
+                {
+                    "track_id": track.get("id", ""),
+                    "name": track.get("name", "今日推荐"),
+                    "artist": track.get("artist", ""),
+                }
+            )
+
+        companion = CompanionOrchestrator().build_reply(
+            user_text=text,
+            memory_snapshot={},
+            recs=recs,
+        )
+        return {
+            "empathy": companion.empathy,
+            "reason": companion.reason,
+            "actions": [action.model_dump() for action in companion.actions],
+        }
 
 
 agent_command_service = AgentCommandService()

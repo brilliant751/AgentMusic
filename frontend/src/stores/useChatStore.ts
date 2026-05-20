@@ -1,22 +1,66 @@
 import { create } from 'zustand'
 import { apiClient } from '../api/client'
+import { usePlaybackStore } from './usePlaybackStore'
 
-interface ChatMessage {
+interface ChatMessageBase {
   id: string
   role: 'user' | 'assistant' | 'system'
+}
+
+interface ChatMessageText extends ChatMessageBase {
+  type?: 'text'
   content: string
 }
+
+interface CompanionAction {
+  type: string
+  label: string
+  payload: Record<string, unknown>
+}
+
+interface CompanionPayload {
+  empathy: string
+  reason: string
+  actions: CompanionAction[]
+}
+
+interface ChatMessageCompanion extends ChatMessageBase {
+  type: 'companion'
+  content: string
+  companion: CompanionPayload
+}
+
+type ChatMessage = ChatMessageText | ChatMessageCompanion
 
 interface ChatState {
   messages: ChatMessage[]
   pendingInput: string
   isLoading: boolean
   error: string | null
+  activeAssistantMessageId: string | null
+  streamIntervalId: number | null
   setPendingInput: (value: string) => void
   sendMessage: () => Promise<void>
+  sendPresetMessage: (content: string) => Promise<void>
   appendAgentStep: (tool: string) => void
   appendAgentFinal: (text: string) => void
+  receiveCompanionMessage: (payload: CompanionPayload) => void
+  triggerAction: (index: number, messageId?: string) => Promise<void>
   clearMessages: () => void
+}
+
+const isCompanionResponse = (
+  payload: unknown,
+): payload is CompanionPayload => {
+  if (!payload || typeof payload !== 'object') {
+    return false
+  }
+  const candidate = payload as Record<string, unknown>
+  return (
+    typeof candidate.empathy === 'string'
+    && typeof candidate.reason === 'string'
+    && Array.isArray(candidate.actions)
+  )
 }
 
 export const useChatStore = create<ChatState>()((set, get) => ({
@@ -24,42 +68,51 @@ export const useChatStore = create<ChatState>()((set, get) => ({
   pendingInput: '',
   isLoading: false,
   error: null,
+  activeAssistantMessageId: null,
+  streamIntervalId: null,
   setPendingInput: (value) => {
     set({ pendingInput: value })
   },
   sendMessage: async () => {
     const content = get().pendingInput.trim()
-    if (!content) {
+    await get().sendPresetMessage(content)
+  },
+  sendPresetMessage: async (content) => {
+    const normalized = content.trim()
+    if (!normalized) {
       return
     }
 
+    const assistantMessageId = crypto.randomUUID()
     set((state) => ({
       messages: [
         ...state.messages,
         {
           id: crypto.randomUUID(),
           role: 'user',
-          content,
+          content: normalized,
+        },
+        {
+          id: assistantMessageId,
+          role: 'assistant',
+          content: '',
         },
       ],
       pendingInput: '',
       isLoading: true,
       error: null,
+      activeAssistantMessageId: assistantMessageId,
     }))
 
     try {
-      const result = await apiClient.sendAgentCommand(content)
-      set((state) => ({
-        messages: [
-          ...state.messages,
-          {
-            id: crypto.randomUUID(),
-            role: 'system',
-            content: `accepted:${result.requestId}`,
-          },
-        ],
-        isLoading: false,
-      }))
+      const result = await apiClient.sendAgentCommand(normalized)
+      if (isCompanionResponse(result)) {
+        get().receiveCompanionMessage(result)
+        return
+      }
+      if (result.finalText && get().isLoading && get().activeAssistantMessageId === assistantMessageId) {
+        get().appendAgentFinal(result.finalText)
+      }
     } catch (error) {
       set({
         isLoading: false,
@@ -80,20 +133,126 @@ export const useChatStore = create<ChatState>()((set, get) => ({
     }))
   },
   appendAgentFinal: (text) => {
-    set((state) => ({
-      messages: [
-        ...state.messages,
-        {
-          id: crypto.randomUUID(),
-          role: 'assistant',
-          content: text,
-        },
-      ],
-      isLoading: false,
-      error: null,
-    }))
+    const state = get()
+    if (state.streamIntervalId !== null) {
+      window.clearInterval(state.streamIntervalId)
+      set({ streamIntervalId: null })
+    }
+
+    const targetId = get().activeAssistantMessageId ?? crypto.randomUUID()
+    const hasTarget = get().messages.some((message) => message.id === targetId)
+    if (!hasTarget) {
+      set((current) => ({
+        messages: [
+          ...current.messages,
+          {
+            id: targetId,
+            role: 'assistant',
+            content: '',
+          },
+        ],
+        activeAssistantMessageId: targetId,
+        isLoading: true,
+        error: null,
+      }))
+    }
+
+    let index = 0
+    const intervalId = window.setInterval(() => {
+      index += 1
+      const done = index >= text.length
+      set((current) => ({
+        messages: current.messages.map((message) => {
+          if (message.id !== targetId) {
+            return message
+          }
+          return {
+            ...message,
+            content: text.slice(0, index),
+          }
+        }),
+        isLoading: !done,
+        error: null,
+        activeAssistantMessageId: done ? null : current.activeAssistantMessageId,
+        streamIntervalId: done ? null : current.streamIntervalId,
+      }))
+      if (done) {
+        window.clearInterval(intervalId)
+      }
+    }, 18)
+
+    set({ streamIntervalId: intervalId })
+  },
+  receiveCompanionMessage: (payload) => {
+    set((state) => {
+      const targetId = state.activeAssistantMessageId
+      if (!targetId) {
+        return {
+          messages: [
+            ...state.messages,
+            {
+              id: crypto.randomUUID(),
+              role: 'assistant',
+              type: 'companion',
+              content: '',
+              companion: payload,
+            },
+          ],
+          isLoading: false,
+          error: null,
+          activeAssistantMessageId: null,
+        }
+      }
+
+      return {
+        messages: state.messages.map((message) => {
+          if (message.id !== targetId) {
+            return message
+          }
+          return {
+            ...message,
+            type: 'companion' as const,
+            content: '',
+            companion: payload,
+          }
+        }),
+        isLoading: false,
+        error: null,
+        activeAssistantMessageId: null,
+      }
+    })
+  },
+  triggerAction: async (index, messageId) => {
+    const messages = get().messages
+    const selectedMessage = messageId
+      ? messages.find((message) => message.id === messageId)
+      : [...messages].reverse().find((message) => message.type === 'companion' && message.role === 'assistant')
+    if (!selectedMessage || selectedMessage.type !== 'companion') {
+      return
+    }
+    const action = selectedMessage.companion.actions[index]
+    if (!action) {
+      return
+    }
+    if (action.type === 'play_track') {
+      const trackId = action.payload.track_id
+      if (typeof trackId === 'string' && trackId) {
+        await usePlaybackStore.getState().playTrack(trackId)
+      }
+    }
   },
   clearMessages: () => {
-    set({ messages: [], pendingInput: '', isLoading: false, error: null })
+    const state = get()
+    if (state.streamIntervalId !== null) {
+      window.clearInterval(state.streamIntervalId)
+    }
+    set({
+      messages: [],
+      pendingInput: '',
+      isLoading: false,
+      error: null,
+      activeAssistantMessageId: null,
+      streamIntervalId: null,
+    })
   },
 }))

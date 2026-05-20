@@ -22,6 +22,16 @@ class MusicService(ABC):
         raise NotImplementedError
 
     @abstractmethod
+    def get_playlists(self, user_id: str | None = None, limit: int = 20, offset: int = 0) -> dict[str, Any]:
+        raise NotImplementedError
+
+    @abstractmethod
+    def get_playlist_tracks(
+        self, playlist_id: str, user_id: str | None = None, limit: int = 50, offset: int = 0
+    ) -> dict[str, Any]:
+        raise NotImplementedError
+
+    @abstractmethod
     def remove_queue_item(self, queue_item_id: str, user_id: str | None = None) -> dict[str, Any]:
         raise NotImplementedError
 

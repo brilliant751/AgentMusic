@@ -42,7 +42,8 @@ class GLMPlanner:
         schema_prompt = (
             "You are a music control planner. Output strict JSON only with keys tools and final_text. "
             "tools must be array of allowed tool names. allowed tools: "
-            "next_track, previous_track, pause_playback, start_playback, generate_recommendations, save_recommendation_set. "
+            "next_track, previous_track, pause_playback, start_playback, search_and_play_track, get_user_playlists, generate_recommendations, save_recommendation_set. "
+            "If the user asks to play a specific song by name, prefer search_and_play_track over start_playback. "
             "If the user is asking what you can do, how to use you, greeting you, or making general conversation, "
             "return tools as an empty list and answer in final_text without invoking any tool."
         )

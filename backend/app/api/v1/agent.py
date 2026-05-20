@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+from typing import Any
 
 from fastapi import APIRouter, Request
 from pydantic import BaseModel, Field
@@ -18,14 +19,22 @@ router = APIRouter(prefix="/agent", tags=["agent"])
 
 class AgentCommandRequest(BaseModel):
     text: str = Field(min_length=1, max_length=2000)
+    mode: str = Field(default="default")
 
 
 @router.post("/command")
-async def command(payload: AgentCommandRequest, request: Request) -> dict[str, str]:
+async def command(payload: AgentCommandRequest, request: Request) -> dict[str, Any]:
     session = require_session(request)
     session_factory = create_session_factory(os.getenv("DATABASE_URL", "sqlite:///./agentmusic.db"))
     with session_factory() as db:
-        _, events = agent_command_service.execute(
+        if payload.mode == "companion":
+            companion_response = agent_command_service.build_companion_response(
+                user_id=session.user_id,
+                text=payload.text,
+            )
+            return companion_response
+
+        final_text, events = agent_command_service.execute(
             session_id=session.id,
             user_id=session.user_id,
             text=payload.text,
@@ -40,4 +49,5 @@ async def command(payload: AgentCommandRequest, request: Request) -> dict[str, s
         "requestId": request.state.request_id,
         "conversationId": session.id,
         "status": "accepted",
+        "finalText": final_text,
     }

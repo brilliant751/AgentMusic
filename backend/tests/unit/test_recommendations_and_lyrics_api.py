@@ -12,6 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from app.db.init_db import init_db
 from app.db.session import create_session_factory
 from app.main import app
+from app.core.errors import AppError
 from app.repositories.session_repository import SessionRecord, SQLiteSessionRepository
 
 
@@ -124,3 +125,53 @@ def test_lyrics_current_structure(monkeypatch, tmp_path, client) -> None:
     assert "isAvailable" in payload["lyrics"]
     assert "lines" in payload["lyrics"]
     assert isinstance(payload["lyrics"]["lines"], list)
+
+
+def test_recommendations_generate_fallback_to_search_when_endpoint_unavailable(monkeypatch, tmp_path, client) -> None:
+    db_path = tmp_path / "recommendations_generate_fallback.db"
+    database_url = f"sqlite:///{db_path}"
+    init_db(database_url)
+    monkeypatch.setenv("DATABASE_URL", database_url)
+
+    session_id = _seed_session(database_url)
+    client.cookies.set("agentmusic_session", session_id)
+
+    monkeypatch.setattr("app.modules.recommendation_service.get_valid_access_token", lambda *_: "token")
+    monkeypatch.setattr(
+        "app.modules.recommendation_service.spotify_client.get_playback_state",
+        lambda *_: {
+            "item": {
+                "id": "seed-track",
+                "name": "蓝雨",
+                "artists": [{"id": "artist-1", "name": "歌手A"}],
+            }
+        },
+    )
+    monkeypatch.setattr(
+        "app.modules.recommendation_service.spotify_client.get_recommendations",
+        lambda *_args, **_kwargs: (_ for _ in ()).throw(
+            AppError(code="SPOTIFY_API_ERROR", message="Spotify API failed (404) [GET /recommendations]", status_code=404)
+        ),
+    )
+    monkeypatch.setattr(
+        "app.modules.recommendation_service.spotify_client.search_track",
+        lambda *_args, **_kwargs: {
+            "tracks": {
+                "items": [
+                    {
+                        "id": "track-1",
+                        "name": "Track A",
+                        "artists": [{"name": "Artist A"}],
+                        "uri": "spotify:track:track-1",
+                    }
+                ]
+            }
+        },
+    )
+
+    response = client.post("/api/v1/recommendations/generate", json={"prompt": "通勤歌单"})
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["title"].startswith("Spotify Search Mix")
+    assert len(payload["tracks"]) == 1
+    assert payload["tracks"][0]["name"] == "Track A"

@@ -30,6 +30,9 @@ class PlaybackControlRequest(BaseModel):
     volumePercent: int | None = Field(default=None, ge=0, le=100)
     repeatMode: Literal["off", "track", "context"] | None = None
     shuffle: bool | None = None
+    contextUri: str | None = Field(default=None, min_length=1, max_length=256)
+    offsetUri: str | None = Field(default=None, min_length=1, max_length=256)
+    uris: list[str] | None = Field(default=None, max_length=100)
 
     @model_validator(mode="after")
     def validate_action_params(self) -> "PlaybackControlRequest":

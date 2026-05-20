@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import base64
+import json
 import os
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -67,24 +68,54 @@ class SpotifyClient:
     def control_playback(self, access_token: str, action: str, params: dict[str, Any]) -> None:
         if action == "play":
             method, path, query = "PUT", "/me/player/play", None
+            json_body: dict[str, Any] | None = {}
+            uris = params.get("uris")
+            if isinstance(uris, list):
+                sanitized_uris = [str(item) for item in uris if isinstance(item, str) and item.strip()]
+                if sanitized_uris:
+                    json_body["uris"] = sanitized_uris[:100]
+            context_uri = params.get("contextUri")
+            if isinstance(context_uri, str) and context_uri.strip():
+                json_body["context_uri"] = context_uri
+            offset_uri = params.get("offsetUri")
+            if isinstance(offset_uri, str) and offset_uri.strip():
+                json_body["offset"] = {"uri": offset_uri}
+            if params.get("positionMs") is not None:
+                json_body["position_ms"] = int(params["positionMs"])
+            if not json_body:
+                json_body = None
         elif action == "pause":
             method, path, query = "PUT", "/me/player/pause", None
+            json_body = None
         elif action == "next":
             method, path, query = "POST", "/me/player/next", None
+            json_body = None
         elif action == "previous":
             method, path, query = "POST", "/me/player/previous", None
+            json_body = None
         elif action == "seek_position":
             method, path, query = "PUT", "/me/player/seek", {"position_ms": int(params["positionMs"])}
+            json_body = None
         elif action == "set_volume":
             method, path, query = "PUT", "/me/player/volume", {"volume_percent": int(params["volumePercent"])}
+            json_body = None
         elif action == "set_repeat_mode":
             method, path, query = "PUT", "/me/player/repeat", {"state": str(params["repeatMode"])}
+            json_body = None
         elif action == "set_shuffle":
             method, path, query = "PUT", "/me/player/shuffle", {"state": bool(params["shuffle"])}
+            json_body = None
         else:
             raise AppError(code="UNSUPPORTED_PLAYBACK_ACTION", message=f"Unsupported action: {action}", status_code=400)
 
-        self._request_api(method, path, access_token=access_token, query=query, allow_no_content=True)
+        self._request_api(
+            method,
+            path,
+            access_token=access_token,
+            query=query,
+            json_body=json_body,
+            allow_no_content=True,
+        )
 
     def get_queue(self, access_token: str) -> dict[str, Any]:
         payload = self._request_api("GET", "/me/player/queue", access_token=access_token)
@@ -95,6 +126,30 @@ class SpotifyClient:
 
     def add_queue_item(self, access_token: str, uri: str) -> None:
         self._request_api("POST", "/me/player/queue", access_token=access_token, query={"uri": uri}, allow_no_content=True)
+
+    def get_current_user_playlists(self, access_token: str, *, limit: int = 20, offset: int = 0) -> dict[str, Any]:
+        query = {
+            "limit": max(1, min(limit, 50)),
+            "offset": max(0, offset),
+        }
+        return self._request_api("GET", "/me/playlists", access_token=access_token, query=query)
+
+    def get_playlist_items(
+        self,
+        access_token: str,
+        playlist_id: str,
+        *,
+        limit: int = 50,
+        offset: int = 0,
+        market: str | None = None,
+    ) -> dict[str, Any]:
+        query: dict[str, Any] = {
+            "limit": max(1, min(limit, 100)),
+            "offset": max(0, offset),
+        }
+        if market:
+            query["market"] = market
+        return self._request_api("GET", f"/playlists/{playlist_id}/items", access_token=access_token, query=query)
 
     def get_recommendations(
         self,
@@ -119,7 +174,7 @@ class SpotifyClient:
             "GET",
             "/search",
             access_token=access_token,
-            query={"q": q, "type": "track", "limit": max(1, min(limit, 50))},
+            query={"q": q, "type": "track", "limit": max(1, min(limit, 10))},
         )
 
     def _post_token(self, data: dict[str, Any]) -> dict[str, Any]:
@@ -162,9 +217,21 @@ class SpotifyClient:
         if response.status_code >= 400:
             detail = self._safe_json(response)
             status = response.status_code if response.status_code in (401, 403, 404, 429) else 502
+            spotify_error = detail.get("error") if isinstance(detail.get("error"), dict) else {}
+            spotify_message = spotify_error.get("message") if isinstance(spotify_error.get("message"), str) else None
+            detail_text = response.text
+            if detail:
+                try:
+                    detail_text = json.dumps(detail, ensure_ascii=False)
+                except Exception:
+                    detail_text = response.text
             raise AppError(
                 code="SPOTIFY_API_ERROR",
-                message=f"Spotify API failed ({response.status_code}): {detail.get('error', {}).get('message') or response.text}",
+                message=(
+                    f"Spotify API failed ({response.status_code}) [{method} {path}] "
+                    f"query={query or {}} body={json_body or {}}: "
+                    f"{spotify_message or response.text}. detail={detail_text}"
+                ),
                 status_code=status,
             )
 

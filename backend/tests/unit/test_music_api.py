@@ -9,6 +9,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from app.db.init_db import init_db
 from app.db.session import create_session_factory
 from app.main import app
+from app.core.errors import AppError
 from app.modules.music.service import idempotency_store, music_service
 from app.repositories.session_repository import SessionRecord, SQLiteSessionRepository
 
@@ -188,3 +189,80 @@ def test_queue_remove_item_invalid_idempotency_key(monkeypatch, tmp_path) -> Non
     assert response.status_code == 422
     payload = response.json()
     assert payload["error"]["code"] == "VALIDATION_ERROR"
+
+
+def test_get_playlists(monkeypatch, tmp_path) -> None:
+    db_path = tmp_path / "music_playlists.db"
+    database_url = f"sqlite:///{db_path}"
+    init_db(database_url)
+    monkeypatch.setenv("DATABASE_URL", database_url)
+    session_id = _seed_session(database_url)
+    client.cookies.set("agentmusic_session", session_id)
+
+    monkeypatch.setattr(
+        "app.api.v1.playlists.music_service.get_playlists",
+        lambda user_id, limit=20, offset=0: {
+            "items": [{"id": "p1", "name": "Morning Run", "uri": "spotify:playlist:p1"}],
+            "limit": limit,
+            "offset": offset,
+            "total": 1,
+        },
+    )
+
+    response = client.get("/api/v1/playlists", params={"limit": 10, "offset": 5})
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["total"] == 1
+    assert payload["limit"] == 10
+    assert payload["offset"] == 5
+    assert payload["items"][0]["name"] == "Morning Run"
+
+
+def test_get_playlist_tracks(monkeypatch, tmp_path) -> None:
+    db_path = tmp_path / "music_playlist_tracks.db"
+    database_url = f"sqlite:///{db_path}"
+    init_db(database_url)
+    monkeypatch.setenv("DATABASE_URL", database_url)
+    session_id = _seed_session(database_url)
+    client.cookies.set("agentmusic_session", session_id)
+
+    monkeypatch.setattr(
+        "app.api.v1.playlists.music_service.get_playlist_tracks",
+        lambda playlist_id, user_id, limit=50, offset=0: {
+            "items": [{"id": "t1", "uri": "spotify:track:t1", "name": "Track 1", "artists": ["Artist 1"]}],
+            "limit": limit,
+            "offset": offset,
+            "total": 1,
+            "playlistId": playlist_id,
+        },
+    )
+
+    response = client.get("/api/v1/playlists/p1/tracks", params={"limit": 25, "offset": 0})
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["total"] == 1
+    assert payload["items"][0]["name"] == "Track 1"
+
+
+def test_get_playlist_tracks_forbidden_error(monkeypatch, tmp_path) -> None:
+    db_path = tmp_path / "music_playlist_tracks_forbidden.db"
+    database_url = f"sqlite:///{db_path}"
+    init_db(database_url)
+    monkeypatch.setenv("DATABASE_URL", database_url)
+    session_id = _seed_session(database_url)
+    client.cookies.set("agentmusic_session", session_id)
+
+    def _raise_forbidden(*_args, **_kwargs):
+        raise AppError(
+            code="SPOTIFY_PLAYLIST_ITEMS_FORBIDDEN",
+            message="Playlist items are not accessible. In Spotify Dev Mode, playlist contents may be available only for playlists you own or collaborate on.",
+            status_code=403,
+        )
+
+    monkeypatch.setattr("app.api.v1.playlists.music_service.get_playlist_tracks", _raise_forbidden)
+
+    response = client.get("/api/v1/playlists/p-forbidden/tracks")
+    assert response.status_code == 403
+    payload = response.json()
+    assert payload["error"]["code"] == "SPOTIFY_PLAYLIST_ITEMS_FORBIDDEN"

@@ -13,6 +13,7 @@ export interface PlaybackTrack {
   uri?: string
   name: string
   artists: string[]
+  imageUrl?: string | null
 }
 
 export interface PlaybackState {
@@ -29,6 +30,7 @@ export interface AgentCommandResponse {
   requestId: string
   conversationId: string
   status: 'accepted'
+  finalText?: string
 }
 
 export interface AuthMeResponse {
@@ -65,6 +67,27 @@ export interface RecommendationHistoryItem {
   prompt: string | null
   tracks: RecommendationTrack[]
   createdAt: string
+}
+
+export interface PlaylistItem {
+  id: string
+  name: string
+  uri: string
+  description?: string | null
+  isPublic?: boolean | null
+  isCollaborative?: boolean | null
+  ownerName?: string | null
+  tracksTotal?: number
+  imageUrl?: string | null
+}
+
+export interface PlaylistTrackItem {
+  id: string
+  uri: string
+  name: string
+  artists: string[]
+  durationMs?: number
+  imageUrl?: string | null
 }
 
 const apiBase = (import.meta.env.VITE_API_BASE_URL as string | undefined) ?? ''
@@ -129,6 +152,9 @@ export const apiClient = {
       repeatMode: 'off' | 'track' | 'context'
       shuffle: boolean
       idempotencyKey: string
+      contextUri: string
+      offsetUri: string
+      uris: string[]
     }>,
   ): Promise<PlaybackState> {
     const payload = await request<{ playback: PlaybackState }>('/api/v1/playback/control', {
@@ -148,6 +174,22 @@ export const apiClient = {
       method: 'POST',
       body: JSON.stringify({ prompt }),
     })
+  },
+
+  async getPlaylists(limit = 20, offset = 0): Promise<{ items: PlaylistItem[]; total: number; limit: number; offset: number }> {
+    return request<{ items: PlaylistItem[]; total: number; limit: number; offset: number }>(
+      `/api/v1/playlists?limit=${limit}&offset=${offset}`,
+    )
+  },
+
+  async getPlaylistTracks(
+    playlistId: string,
+    limit = 100,
+    offset = 0,
+  ): Promise<{ items: PlaylistTrackItem[]; total: number; limit: number; offset: number }> {
+    return request<{ items: PlaylistTrackItem[]; total: number; limit: number; offset: number }>(
+      `/api/v1/playlists/${playlistId}/tracks?limit=${limit}&offset=${offset}`,
+    )
   },
 }
 

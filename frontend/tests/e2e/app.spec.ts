@@ -112,6 +112,37 @@ test.describe('AgentMusic full flow', () => {
         return
       }
 
+      if (pathname === '/api/v1/playlists' && method === 'GET') {
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            items: [{ id: 'p1', name: 'Commute Mix', uri: 'spotify:playlist:p1', tracksTotal: 2 }],
+            total: 1,
+            limit: 20,
+            offset: 0,
+          }),
+        })
+        return
+      }
+
+      if (pathname === '/api/v1/playlists/p1/tracks' && method === 'GET') {
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            items: [
+              { id: 't1', uri: 'spotify:track:t1', name: 'Track One', artists: ['Artist One'] },
+              { id: 't2', uri: 'spotify:track:t2', name: 'Track Two', artists: ['Artist Two'] },
+            ],
+            total: 2,
+            limit: 100,
+            offset: 0,
+          }),
+        })
+        return
+      }
+
       await route.fulfill({
         status: 404,
         contentType: 'application/json',
@@ -128,7 +159,7 @@ test.describe('AgentMusic full flow', () => {
     await expect(page.getByRole('heading', { name: 'Now Playing' })).toBeVisible()
     await expect(page.getByText('Midnight Transit')).toBeVisible()
 
-    const chatInput = page.getByPlaceholder('Ask for playback control or recommendations')
+    const chatInput = page.getByPlaceholder('Ask for playback control, playlists, or recommendations')
     await page.getByRole('button', { name: 'Send' }).click()
     await expect(page.getByText(/^user$/)).toHaveCount(0)
 
@@ -138,6 +169,9 @@ test.describe('AgentMusic full flow', () => {
 
     await page.getByRole('button', { name: 'Play' }).click()
     await expect(page.getByRole('button', { name: 'Pause' })).toBeVisible()
+
+    await page.getByText('Commute Mix').click()
+    await page.getByText('Track One').click()
 
     await page.getByPlaceholder('Prompt (optional), e.g. late-night city pop').fill('city pop')
     await page.getByRole('button', { name: 'Generate' }).click()

@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from 'react'
-import type { FormEvent } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import type { CSSProperties, FormEvent, UIEvent } from 'react'
 import './index.css'
 import { apiClient } from './api/client'
 import { applyRealtimeEvent } from './realtime/applyRealtimeEvent'
@@ -9,7 +9,17 @@ import { useChatStore } from './stores/useChatStore'
 import { usePlaybackStore } from './stores/usePlaybackStore'
 import { useRecommendationStore } from './stores/useRecommendationStore'
 import { useLyricsStore } from './stores/useLyricsStore'
+import { usePlaylistStore } from './stores/usePlaylistStore'
 import { createSpeechDictationController, isSpeechDictationSupported } from './utils/speechDictation'
+import coverNeonCity from './assets/generated/cover-neon-city.png'
+import coverVioletTunnel from './assets/generated/cover-violet-tunnel.png'
+import coverCrystalSmoke from './assets/generated/cover-crystal-smoke.png'
+import chatBgDeepPurple from './assets/generated/chat-bg-deep-purple.png'
+
+const TRACK_ROW_HEIGHT = 56
+const TRACK_OVERSCAN = 6
+const GENERATED_COVERS = [coverNeonCity, coverVioletTunnel, coverCrystalSmoke]
+const CHAT_PRESET_PROMPTS = ['你能为我做什么', '介绍一下你自己', '我想听周杰伦的《夜曲》']
 
 function App() {
   const authStatus = useAuthStore((state) => state.status)
@@ -24,18 +34,16 @@ function App() {
   const chatIsLoading = useChatStore((state) => state.isLoading)
   const setPendingInput = useChatStore((state) => state.setPendingInput)
   const sendMessage = useChatStore((state) => state.sendMessage)
+  const sendPresetMessage = useChatStore((state) => state.sendPresetMessage)
+  const triggerChatAction = useChatStore((state) => state.triggerAction)
 
   const playbackCurrentTrack = usePlaybackStore((state) => state.currentTrack)
   const playbackIsPlaying = usePlaybackStore((state) => state.isPlaying)
-  const playbackVolume = usePlaybackStore((state) => state.volume)
-  const playbackProgressMs = usePlaybackStore((state) => state.progressMs)
-  const playbackDurationMs = usePlaybackStore((state) => state.durationMs)
   const playbackError = usePlaybackStore((state) => state.error)
   const playbackIsLoading = usePlaybackStore((state) => state.isLoading)
-  const setProgressMs = usePlaybackStore((state) => state.setProgressMs)
   const loadPlaybackState = usePlaybackStore((state) => state.loadPlaybackState)
   const sendControl = usePlaybackStore((state) => state.sendControl)
-  const commitSeek = usePlaybackStore((state) => state.commitSeek)
+  const togglePlayPause = usePlaybackStore((state) => state.togglePlayPause)
 
   const recommendationItems = useRecommendationStore((state) => state.items)
   const recommendationError = useRecommendationStore((state) => state.error)
@@ -48,9 +56,26 @@ function App() {
   const lyricsIsLoading = useLyricsStore((state) => state.isLoading)
   const loadCurrentLyrics = useLyricsStore((state) => state.loadCurrentLyrics)
 
-  const [isDraggingSeek, setIsDraggingSeek] = useState(false)
+  const playlistItems = usePlaylistStore((state) => state.items)
+  const playlistTracksById = usePlaylistStore((state) => state.tracksByPlaylistId)
+  const playlistTrackMetaById = usePlaylistStore((state) => state.trackMetaByPlaylistId)
+  const selectedPlaylistId = usePlaylistStore((state) => state.selectedPlaylistId)
+  const playlistError = usePlaylistStore((state) => state.error)
+  const playlistIsLoading = usePlaylistStore((state) => state.isLoading)
+  const loadPlaylists = usePlaylistStore((state) => state.loadPlaylists)
+  const selectPlaylist = usePlaylistStore((state) => state.selectPlaylist)
+  const loadNextPlaylistTracks = usePlaylistStore((state) => state.loadNextPlaylistTracks)
+  const loadPreviousPlaylistTracks = usePlaylistStore((state) => state.loadPreviousPlaylistTracks)
+
   const [isDictating, setIsDictating] = useState(false)
   const [recommendationPrompt, setRecommendationPrompt] = useState('')
+  const [sidebarTab, setSidebarTab] = useState<'playlists' | 'recommendations' | 'lyrics'>('playlists')
+  const [showProfile, setShowProfile] = useState(false)
+  const [showPlaylistTracksDrawer, setShowPlaylistTracksDrawer] = useState(false)
+  const [trackViewportHeight, setTrackViewportHeight] = useState(420)
+  const [trackScrollTop, setTrackScrollTop] = useState(0)
+
+  const trackViewportRef = useRef<HTMLDivElement | null>(null)
 
   const speechSupported = useMemo(() => isSpeechDictationSupported(window), [])
 
@@ -67,6 +92,12 @@ function App() {
   )
 
   useEffect(() => {
+    if (window.location.search) {
+      window.history.replaceState(null, '', window.location.pathname + window.location.hash)
+    }
+  }, [])
+
+  useEffect(() => {
     void (async () => {
       try {
         const me = await apiClient.getMe()
@@ -77,7 +108,8 @@ function App() {
     })()
     void loadPlaybackState()
     void loadCurrentLyrics()
-  }, [authLogin, authSetError, loadCurrentLyrics, loadPlaybackState])
+    void loadPlaylists()
+  }, [authLogin, authSetError, loadCurrentLyrics, loadPlaybackState, loadPlaylists])
 
   useEffect(() => {
     wsClient.connect()
@@ -90,7 +122,16 @@ function App() {
     }
   }, [speechDictation])
 
-  const progressMax = useMemo(() => Math.max(playbackDurationMs, 1), [playbackDurationMs])
+  useEffect(() => {
+    if (!trackViewportRef.current) return
+    const resizeObserver = new ResizeObserver((entries) => {
+      const entry = entries[0]
+      if (!entry) return
+      setTrackViewportHeight(Math.max(200, Math.floor(entry.contentRect.height)))
+    })
+    resizeObserver.observe(trackViewportRef.current)
+    return () => resizeObserver.disconnect()
+  }, [showPlaylistTracksDrawer])
 
   const handleSpotifyConnect = async () => {
     try {
@@ -106,42 +147,206 @@ function App() {
     void generateRecommendations(recommendationPrompt.trim() || undefined)
   }
 
+  const selectedPlaylist = useMemo(
+    () => playlistItems.find((item) => item.id === selectedPlaylistId) ?? null,
+    [playlistItems, selectedPlaylistId],
+  )
+  const selectedTracks = selectedPlaylistId ? (playlistTracksById[selectedPlaylistId] ?? []) : []
+  const selectedTrackMeta = selectedPlaylistId ? playlistTrackMetaById[selectedPlaylistId] : undefined
+
+  const totalTrackRows = selectedTracks.length
+  const firstVisibleIndex = Math.max(0, Math.floor(trackScrollTop / TRACK_ROW_HEIGHT) - TRACK_OVERSCAN)
+  const visibleCount = Math.ceil(trackViewportHeight / TRACK_ROW_HEIGHT) + TRACK_OVERSCAN * 2
+  const lastVisibleIndex = Math.min(totalTrackRows, firstVisibleIndex + visibleCount)
+  const visibleTracks = selectedTracks.slice(firstVisibleIndex, lastVisibleIndex)
+  const virtualTop = firstVisibleIndex * TRACK_ROW_HEIGHT
+  const virtualHeight = Math.max(1, totalTrackRows * TRACK_ROW_HEIGHT)
+
+  const onTrackScroll = (event: UIEvent<HTMLDivElement>) => {
+    const target = event.currentTarget
+    setTrackScrollTop(target.scrollTop)
+
+    const nearBottom = target.scrollHeight - (target.scrollTop + target.clientHeight) < TRACK_ROW_HEIGHT * 4
+    const nearTop = target.scrollTop < TRACK_ROW_HEIGHT * 2
+
+    if (selectedPlaylistId && nearBottom) {
+      void loadNextPlaylistTracks(selectedPlaylistId)
+    }
+    if (selectedPlaylistId && nearTop) {
+      void loadPreviousPlaylistTracks(selectedPlaylistId)
+    }
+  }
+
+  const getCoverForIndex = (index: number) => GENERATED_COVERS[index % GENERATED_COVERS.length]
+  const getTrackCover = (fallbackIndex: number, imageUrl?: string | null) => imageUrl || getCoverForIndex(fallbackIndex)
+
   return (
     <div className="app-shell">
-      <header className="hero-card panel">
-        <div>
+      <header className="top-bar panel">
+        <div className="brand-stack">
           <p className="eyebrow">AgentMusic</p>
-          <h1>Minimal Control. Real Playback.</h1>
-          <p className="hero-subtitle">
-            GLM agent + Spotify playback + live lyrics in one focused console.
-          </p>
+          <h1>Realtime Music Agent</h1>
         </div>
-        <div className="auth-box">
-          <p>Status: <strong>{authStatus}</strong></p>
-          <p>User: {authUserId ?? 'not connected'}</p>
+        <div className="top-actions">
+          <button type="button" className="secondary" onClick={() => setShowProfile((current) => !current)}>
+            Account
+          </button>
           <button type="button" onClick={() => void handleSpotifyConnect()}>
-            {authStatus === 'authenticated' ? 'Reconnect Spotify' : 'Connect Spotify'}
+            {authStatus === 'authenticated' ? 'Reconnect' : 'Connect Spotify'}
           </button>
         </div>
+        {showProfile ? (
+          <div className="profile-menu">
+            <p>Status: <strong>{authStatus}</strong></p>
+            <p>User: {authUserId ?? 'not connected'}</p>
+          </div>
+        ) : null}
       </header>
 
-      <main className="main-grid">
-        <section className="panel chat-panel">
-          <h2>Agent Chat</h2>
+      <main className="workspace-grid">
+        <aside className="panel sidebar-panel">
+          <div className="tab-row">
+            <button type="button" className={sidebarTab === 'playlists' ? 'tab active' : 'tab'} onClick={() => setSidebarTab('playlists')}>Playlists</button>
+            <button type="button" className={sidebarTab === 'recommendations' ? 'tab active' : 'tab'} onClick={() => setSidebarTab('recommendations')}>Recs</button>
+            <button type="button" className={sidebarTab === 'lyrics' ? 'tab active' : 'tab'} onClick={() => setSidebarTab('lyrics')}>Lyrics</button>
+          </div>
+
+          {sidebarTab === 'playlists' ? (
+            <section className="tab-panel playlist-tab-panel">
+              <h2>Playlists</h2>
+              <div className="playlist-list">
+                {playlistItems.length === 0 ? <p className="muted">No playlists yet.</p> : null}
+                {playlistItems.map((playlist) => (
+                  <button
+                    type="button"
+                    key={playlist.id}
+                    className={`playlist-item ${selectedPlaylistId === playlist.id ? 'active' : ''}`}
+                    onClick={() => {
+                      selectPlaylist(playlist.id)
+                      setShowPlaylistTracksDrawer(true)
+                    }}
+                  >
+                    <img src={getCoverForIndex(playlistItems.findIndex((item) => item.id === playlist.id))} alt="" />
+                    <strong>{playlist.name}</strong>
+                    <span>{playlist.tracksTotal ?? 0} tracks</span>
+                  </button>
+                ))}
+              </div>
+
+              <div className={`playlist-drawer ${showPlaylistTracksDrawer ? 'open' : ''}`}>
+                <div className="playlist-drawer-header">
+                  <p className="muted">{selectedPlaylist ? selectedPlaylist.name : 'Select a playlist'}</p>
+                  <button type="button" className="secondary" onClick={() => setShowPlaylistTracksDrawer(false)}>Back</button>
+                </div>
+                <div ref={trackViewportRef} className="virtual-track-viewport" onScroll={onTrackScroll}>
+                  <div style={{ height: `${virtualHeight}px`, position: 'relative' }}>
+                    <div style={{ transform: `translateY(${virtualTop}px)` }}>
+                      {visibleTracks.map((track, visibleIndex) => (
+                        <button
+                          key={`${selectedPlaylistId}-${track.uri}`}
+                          type="button"
+                          className="track-item"
+                          onClick={() =>
+                            void sendControl('play', {
+                              contextUri: selectedPlaylist?.uri,
+                              offsetUri: track.uri,
+                            })
+                          }
+                        >
+                          <img src={getTrackCover(firstVisibleIndex + visibleIndex, track.imageUrl)} alt="" />
+                          <strong>{track.name}</strong>
+                          <span>{firstVisibleIndex + visibleIndex + 1}. {track.artists.join(', ')}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+                <p className="muted track-meta">Loaded {selectedTracks.length} / {selectedTrackMeta?.total ?? 0}</p>
+              </div>
+            </section>
+          ) : null}
+
+          {sidebarTab === 'recommendations' ? (
+            <section className="tab-panel">
+              <h2>Recommendations</h2>
+              <form className="recommendation-form" onSubmit={handleRecommendationSubmit}>
+                <input
+                  value={recommendationPrompt}
+                  onChange={(event) => setRecommendationPrompt(event.target.value)}
+                  placeholder="Prompt (optional), e.g. late-night city pop"
+                />
+                <button type="submit">Generate</button>
+              </form>
+              <div className="recommendation-list">
+                {recommendationItems.length === 0 ? <p className="muted">No recommendation set yet.</p> : null}
+                {recommendationItems.map((item) => (
+                  <p key={item.id}>
+                    <strong>{item.title}</strong>
+                    <span>{item.artist}</span>
+                  </p>
+                ))}
+              </div>
+            </section>
+          ) : null}
+
+          {sidebarTab === 'lyrics' ? (
+            <section className="tab-panel">
+              <h2>Live Lyrics</h2>
+              <div className="lyrics-list">
+                {lyricsLines.length === 0 ? <p className="muted">No synced lyrics available for current track.</p> : null}
+                {lyricsLines.map((line, index) => (
+                  <p key={`${line.startMs}-${line.text}`} className={index === lyricsCurrentLineIndex ? 'active' : ''}>
+                    {line.text || '(instrumental)'}
+                  </p>
+                ))}
+              </div>
+            </section>
+          ) : null}
+        </aside>
+
+        <section className="panel chat-panel" style={{ '--chat-bg-image': `url(${chatBgDeepPurple})` } as CSSProperties}>
+          <h2>Agents Chat</h2>
           <div className="chat-log">
             {chatMessages.length === 0 ? <p className="muted">No messages yet.</p> : null}
             {chatMessages.map((message) => (
-              <p key={message.id} className={`chat-line ${message.role}`}>
-                <span>{message.role}</span>
-                {message.content}
-              </p>
+              <div key={message.id} className={`chat-line ${message.role}`}>
+                <span className="chat-role">{message.role}</span>
+                <div className="chat-bubble">
+                  {message.role === 'assistant' && chatIsLoading && !message.content ? (
+                    <span className="typing-dots" aria-label="Agent is typing">
+                      <i />
+                      <i />
+                      <i />
+                    </span>
+                  ) : message.type === 'companion' ? (
+                    <div>
+                      <p>{message.companion.empathy}</p>
+                      <p>{message.companion.reason}</p>
+                      <div className="chat-presets">
+                        {message.companion.actions.map((action, index) => (
+                          <button
+                            key={`${message.id}-${action.label}-${index}`}
+                            type="button"
+                            className="preset-pill"
+                            onClick={() => void triggerChatAction(index, message.id)}
+                          >
+                            {action.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  ) : (
+                    message.content
+                  )}
+                </div>
+              </div>
             ))}
           </div>
           <div className="chat-input-row">
             <input
               value={chatPendingInput}
               onChange={(event) => setPendingInput(event.target.value)}
-              placeholder="Ask for playback control or recommendations"
+              placeholder="Ask for playback control, playlists, or recommendations"
             />
             {speechSupported ? (
               <button
@@ -160,89 +365,46 @@ function App() {
             ) : null}
             <button type="button" onClick={() => void sendMessage()}>Send</button>
           </div>
-        </section>
-
-        <section className="panel player-panel">
-          <h2>Now Playing</h2>
-          <p className="track-name">{playbackCurrentTrack ? playbackCurrentTrack.title : 'Nothing active'}</p>
-          <p className="muted">{playbackCurrentTrack ? playbackCurrentTrack.artist : 'Open Spotify device and start playback'}</p>
-          <div className="controls-row">
-            <button type="button" onClick={() => void sendControl(playbackIsPlaying ? 'pause' : 'play')}>
-              {playbackIsPlaying ? 'Pause' : 'Play'}
-            </button>
-            <button type="button" className="secondary" onClick={() => void sendControl('previous')}>Prev</button>
-            <button type="button" className="secondary" onClick={() => void sendControl('next')}>Next</button>
-          </div>
-          <label className="range-row">
-            <span>Seek</span>
-            <input
-              type="range"
-              min={0}
-              max={progressMax}
-              value={playbackProgressMs}
-              onMouseDown={() => setIsDraggingSeek(true)}
-              onMouseUp={() => {
-                setIsDraggingSeek(false)
-                void commitSeek(playbackProgressMs)
-              }}
-              onChange={(event) => setProgressMs(Number(event.target.value))}
-            />
-          </label>
-          <label className="range-row">
-            <span>Volume</span>
-            <input
-              type="range"
-              min={0}
-              max={100}
-              value={playbackVolume}
-              onChange={(event) => {
-                const volumePercent = Number(event.target.value)
-                void sendControl('set_volume', { volumePercent })
-              }}
-            />
-          </label>
-          <p className="muted">Progress: {playbackProgressMs} / {playbackDurationMs} {isDraggingSeek ? '(dragging)' : ''}</p>
-        </section>
-
-        <section className="panel recommendation-panel">
-          <h2>Recommendations</h2>
-          <form className="recommendation-form" onSubmit={handleRecommendationSubmit}>
-            <input
-              value={recommendationPrompt}
-              onChange={(event) => setRecommendationPrompt(event.target.value)}
-              placeholder="Prompt (optional), e.g. late-night city pop"
-            />
-            <button type="submit">Generate</button>
-          </form>
-          <div className="recommendation-list">
-            {recommendationItems.length === 0 ? <p className="muted">No recommendation set yet.</p> : null}
-            {recommendationItems.map((item) => (
-              <p key={item.id}>
-                <strong>{item.title}</strong>
-                <span>{item.artist}</span>
-              </p>
-            ))}
-          </div>
-        </section>
-
-        <section className="panel lyrics-panel">
-          <h2>Live Lyrics</h2>
-          <div className="lyrics-list">
-            {lyricsLines.length === 0 ? <p className="muted">No synced lyrics available for current track.</p> : null}
-            {lyricsLines.map((line, index) => (
-              <p key={`${line.startMs}-${line.text}`} className={index === lyricsCurrentLineIndex ? 'active' : ''}>
-                {line.text || '(instrumental)'}
-              </p>
+          <div className="chat-presets">
+            {CHAT_PRESET_PROMPTS.map((prompt) => (
+              <button key={prompt} type="button" className="preset-pill" onClick={() => void sendPresetMessage(prompt)}>
+                {prompt}
+              </button>
             ))}
           </div>
         </section>
       </main>
 
-      {(authError || chatError || playbackError || recommendationError || lyricsError) && (
-        <div className="status error">{authError || chatError || playbackError || recommendationError || lyricsError}</div>
+      <section className="bottom-player panel">
+        <div className="bottom-track">
+          <img
+            className="bottom-cover"
+            src={getTrackCover(selectedPlaylist ? playlistItems.findIndex((item) => item.id === selectedPlaylist.id) : 0, playbackCurrentTrack?.imageUrl)}
+            alt=""
+          />
+          <p className="track-name">{playbackCurrentTrack ? playbackCurrentTrack.title : 'Nothing active'}</p>
+          <p className="muted">{playbackCurrentTrack ? playbackCurrentTrack.artist : 'Open Spotify and start playback'}</p>
+        </div>
+        <div className="bottom-controls">
+          <div className="controls-row">
+            <button type="button" className="secondary icon-button" aria-label="Previous" onClick={() => void sendControl('previous')}>
+              <span aria-hidden>◀◀</span>
+            </button>
+            <button type="button" className="icon-button" aria-label={playbackIsPlaying ? 'Pause' : 'Play'} onClick={() => void togglePlayPause()}>
+              <span aria-hidden>{playbackIsPlaying ? '❚❚' : '▶'}</span>
+            </button>
+            <button type="button" className="secondary icon-button" aria-label="Next" onClick={() => void sendControl('next')}>
+              <span aria-hidden>▶▶</span>
+            </button>
+          </div>
+        </div>
+      </section>
+
+      {(authError || chatError || playbackError || recommendationError || lyricsError || playlistError) && (
+        <div className="status error">{authError || chatError || playbackError || recommendationError || lyricsError || playlistError}</div>
       )}
 
-      {(chatIsLoading || playbackIsLoading || recommendationIsLoading || lyricsIsLoading) && (
+      {(chatIsLoading || playbackIsLoading || recommendationIsLoading || lyricsIsLoading || playlistIsLoading) && (
         <div className="status loading">Syncing...</div>
       )}
     </div>
