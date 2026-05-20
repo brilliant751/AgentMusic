@@ -284,6 +284,7 @@ def test_agent_companion_response_has_actions(monkeypatch, tmp_path, client) -> 
     assert "empathy" in body
     assert "reason" in body
     assert "actions" in body
+    assert {"empathy", "reason", "actions"}.issubset(body.keys())
     assert len(body["actions"]) > 0
     assert [action["label"] for action in body["actions"][:2]] == ["立即播放", "再轻一点"]
     assert body["actions"][0]["type"] == "play_track"

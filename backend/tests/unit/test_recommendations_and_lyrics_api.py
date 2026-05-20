@@ -175,3 +175,12 @@ def test_recommendations_generate_fallback_to_search_when_endpoint_unavailable(m
     assert payload["title"].startswith("Spotify Search Mix")
     assert len(payload["tracks"]) == 1
     assert payload["tracks"][0]["name"] == "Track A"
+    assert payload["tracks"][0]["id"] == "track-1"
+    assert payload["tracks"][0]["artist"] == "Artist A"
+    assert payload["tracks"][0]["uri"] == "spotify:track:track-1"
+
+    second_response = client.post("/api/v1/recommendations/generate", json={"prompt": "通勤歌单"})
+    assert second_response.status_code == 200
+    second_payload = second_response.json()
+    assert second_payload["title"] == payload["title"]
+    assert second_payload["tracks"] == payload["tracks"]
