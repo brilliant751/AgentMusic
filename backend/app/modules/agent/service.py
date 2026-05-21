@@ -203,6 +203,7 @@ class AgentCommandService:
 
         events: list[dict[str, Any]] = []
         recommendation_payload: dict[str, Any] | None = None
+        recommendation_saved = False
         for tool in plan.tools:
             logger.info("Executing agent tool=%s", tool)
             step_result: dict[str, Any] = {"ok": True}
@@ -233,6 +234,7 @@ class AgentCommandService:
                         created_at=datetime.utcnow(),
                     )
                 )
+                recommendation_saved = True
                 step_result = {"recommendationSetId": created.id}
 
             events.append(
@@ -248,6 +250,26 @@ class AgentCommandService:
             playback = step_result.get("playback")
             if isinstance(playback, dict):
                 events.append({"type": "playback.updated", "payload": playback})
+
+        if recommendation_payload is not None and not recommendation_saved:
+            created = recommendation_repo.add(
+                RecommendationSetRecord(
+                    id=None,
+                    user_id=user_id,
+                    session_id=session_id,
+                    recommendations_json=json.dumps(recommendation_payload, ensure_ascii=False),
+                    created_at=datetime.utcnow(),
+                )
+            )
+            events.append(
+                {
+                    "type": "agent.step",
+                    "payload": {
+                        "tool": "save_recommendation_set",
+                        "result": {"recommendationSetId": created.id},
+                    },
+                }
+            )
 
         chat_repo.add(
             ChatMessageRecord(

@@ -135,6 +135,44 @@ def test_agent_recommendation_persistence(monkeypatch, tmp_path, client) -> None
     assert recs[0].user_id == "user-agent"
 
 
+def test_agent_auto_persists_recommendations_when_plan_has_no_save_step(monkeypatch, tmp_path, client) -> None:
+    from app.modules.agent.service import AgentPlan
+
+    db_path = tmp_path / "agent_auto_persist_recommendation.db"
+    database_url = f"sqlite:///{db_path}"
+    init_db(database_url)
+    monkeypatch.setenv("DATABASE_URL", database_url)
+
+    monkeypatch.setattr(
+        "app.modules.agent.service.recommendation_service.generate",
+        lambda **_: {
+            "title": "auto-recs",
+            "prompt": "我想听轻快一点的",
+            "tracks": [{"id": "1", "name": "A", "artist": "B", "uri": "spotify:track:1"}],
+        },
+    )
+    monkeypatch.setattr(
+        "app.modules.agent.service.agent_command_service.plan",
+        lambda _text: AgentPlan(
+            tools=["generate_recommendations"],
+            final_text="已为您生成一些轻快欢快的音乐推荐。",
+        ),
+    )
+
+    session_id = _seed_session(database_url)
+    client.cookies.set("agentmusic_session", session_id)
+
+    response = client.post("/api/v1/agent/command", json={"text": "我想听轻快一点的"})
+    assert response.status_code == 200
+
+    session_factory = create_session_factory(database_url)
+    with session_factory() as db:
+        recs = SQLiteRecommendationRepository(db).list_by_user_id("user-agent")
+
+    assert len(recs) == 1
+    assert recs[0].user_id == "user-agent"
+
+
 def test_agent_command_publishes_step_and_final_events(monkeypatch, tmp_path, client) -> None:
     db_path = tmp_path / "agent_events.db"
     database_url = f"sqlite:///{db_path}"
