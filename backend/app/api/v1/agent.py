@@ -34,7 +34,7 @@ async def command(payload: AgentCommandRequest, request: Request) -> dict[str, A
             )
             return companion_response
 
-        final_text, events = agent_command_service.execute(
+        final_text, events, recommendation_payload = agent_command_service.execute(
             session_id=session.id,
             user_id=session.user_id,
             text=payload.text,
@@ -45,9 +45,14 @@ async def command(payload: AgentCommandRequest, request: Request) -> dict[str, A
     for event in events:
         await realtime_manager.publish("playback", event)
 
-    return {
+    response: dict[str, Any] = {
         "requestId": request.state.request_id,
         "conversationId": session.id,
         "status": "accepted",
         "finalText": final_text,
     }
+    if isinstance(recommendation_payload, dict):
+        tracks = recommendation_payload.get("tracks")
+        if isinstance(tracks, list):
+            response["recommendations"] = tracks
+    return response

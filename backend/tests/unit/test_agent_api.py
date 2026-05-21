@@ -126,12 +126,13 @@ def test_agent_recommendation_persistence(monkeypatch, tmp_path, client) -> None
     session_factory = create_session_factory(database_url)
     with session_factory() as db:
         chats = SQLiteChatHistoryRepository(db).list_by_session_id(session_id)
-        recs = SQLiteRecommendationRepository(db).list_by_session_id(session_id)
+        recs = SQLiteRecommendationRepository(db).list_by_user_id("user-agent")
 
     assert len(chats) == 2
     assert chats[0].role == "user"
     assert chats[1].role == "assistant"
     assert len(recs) == 1
+    assert recs[0].user_id == "user-agent"
 
 
 def test_agent_command_publishes_step_and_final_events(monkeypatch, tmp_path, client) -> None:

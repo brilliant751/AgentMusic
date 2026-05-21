@@ -193,7 +193,7 @@ class AgentCommandService:
         text: str,
         chat_repo: ChatHistoryRepository,
         recommendation_repo: RecommendationRepository,
-    ) -> tuple[str, list[dict[str, Any]]]:
+    ) -> tuple[str, list[dict[str, Any]], dict[str, Any] | None]:
         plan = self.plan(text)
         self.ensure_tools_allowed(plan.tools)
         logger.info("Executing agent plan tools=%s final_text=%r", plan.tools, plan.final_text)
@@ -227,6 +227,7 @@ class AgentCommandService:
                 created = recommendation_repo.add(
                     RecommendationSetRecord(
                         id=None,
+                        user_id=user_id,
                         session_id=session_id,
                         recommendations_json=json.dumps(recommendation_payload, ensure_ascii=False),
                         created_at=datetime.utcnow(),
@@ -264,7 +265,7 @@ class AgentCommandService:
             },
         }
         events.append(final_event)
-        return plan.final_text, events
+        return plan.final_text, events, recommendation_payload
 
     def build_companion_response(self, *, user_id: str, text: str) -> dict[str, Any]:
         recommendation_payload = recommendation_service.generate(user_id=user_id, prompt=text)

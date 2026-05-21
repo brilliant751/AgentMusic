@@ -6,6 +6,7 @@ from uuid import uuid4
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from dotenv import load_dotenv
+from sqlalchemy.engine import Engine
 from app.core.logging import clear_request_id, configure_logging, set_request_id
 
 configure_logging()
@@ -32,6 +33,19 @@ from app.db.session import create_sqlite_engine
 app = FastAPI()
 
 
+def ensure_recommendation_sets_user_id_column(engine: Engine) -> None:
+    with engine.begin() as conn:
+        rows = conn.exec_driver_sql("PRAGMA table_info(recommendation_sets)").fetchall()
+        has_user_id = any(row[1] == "user_id" for row in rows)
+
+        if not has_user_id:
+            conn.exec_driver_sql("ALTER TABLE recommendation_sets ADD COLUMN user_id TEXT")
+
+        conn.exec_driver_sql(
+            "CREATE INDEX IF NOT EXISTS ix_recommendation_sets_user_id ON recommendation_sets(user_id)"
+        )
+
+
 def _cors_origins() -> list[str]:
     raw = os.getenv("CORS_ALLOW_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173")
     return [item.strip() for item in raw.split(",") if item.strip()]
@@ -51,6 +65,7 @@ logger.info("Config loaded (DATABASE_URL + SPOTIFY_*/GLM_*/SESSION_* envs)")
 
 engine = create_sqlite_engine(settings.database_url)
 Base.metadata.create_all(bind=engine)
+ensure_recommendation_sets_user_id_column(engine)
 logger.info("Database schema ensured")
 
 

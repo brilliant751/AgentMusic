@@ -22,13 +22,13 @@ def client():
         yield test_client
 
 
-def _seed_session(database_url: str, session_id: str = "test-session") -> str:
+def _seed_session(database_url: str, session_id: str = "test-session", user_id: str = "user-1") -> str:
     session_factory = create_session_factory(database_url)
     with session_factory() as db:
         SQLiteSessionRepository(db).create(
             SessionRecord(
                 id=session_id,
-                user_id="user-1",
+                user_id=user_id,
                 started_at=datetime.utcnow(),
                 ended_at=None,
                 metadata_json="{}",
@@ -94,6 +94,33 @@ def test_recommendations_history_detail_not_found(monkeypatch, tmp_path, client)
     payload = response.json()
     assert payload["error"]["code"] == "RESOURCE_NOT_FOUND"
     assert payload["error"]["requestId"]
+
+
+def test_recommendations_history_is_user_scoped(monkeypatch, tmp_path, client) -> None:
+    db_path = tmp_path / "recommendations_user_scoped.db"
+    database_url = f"sqlite:///{db_path}"
+    init_db(database_url)
+    monkeypatch.setenv("DATABASE_URL", database_url)
+
+    owner_session = _seed_session(database_url, session_id="owner-session", user_id="user-owner")
+    other_session = _seed_session(database_url, session_id="other-session", user_id="user-other")
+
+    client.cookies.set("agentmusic_session", owner_session)
+    create_response = client.post(
+        "/api/v1/recommendations/history",
+        json={"title": "Owner Mix", "prompt": "owner only", "tracks": [{"id": "t1", "name": "Song", "artist": "A"}]},
+    )
+    assert create_response.status_code == 200
+    recommendation_id = create_response.json()["id"]
+
+    client.cookies.set("agentmusic_session", other_session)
+    list_response = client.get("/api/v1/recommendations/history")
+    assert list_response.status_code == 200
+    assert list_response.json()["items"] == []
+
+    detail_response = client.get(f"/api/v1/recommendations/history/{recommendation_id}")
+    assert detail_response.status_code == 404
+    assert detail_response.json()["error"]["code"] == "RESOURCE_NOT_FOUND"
 
 
 def test_recommendations_history_unauthorized_without_session(client) -> None:

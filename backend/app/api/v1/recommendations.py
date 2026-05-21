@@ -55,6 +55,7 @@ def generate(payload: RecommendationGenerateRequest, request: Request) -> dict[s
         created = SQLiteRecommendationRepository(db).add(
             RecommendationSetRecord(
                 id=None,
+                user_id=session.user_id,
                 session_id=session.id,
                 recommendations_json=json.dumps(generated),
                 created_at=datetime.utcnow(),
@@ -69,7 +70,7 @@ def list_history(request: Request) -> dict[str, Any]:
     session = require_session(request)
     session_factory = create_session_factory(os.getenv("DATABASE_URL", "sqlite:///./agentmusic.db"))
     with session_factory() as db:
-        records = SQLiteRecommendationRepository(db).list_by_session_id(session.id)
+        records = SQLiteRecommendationRepository(db).list_by_user_id(session.user_id)
 
     items = [_to_response(record) for record in records]
     return {"items": items, "total": len(items)}
@@ -90,6 +91,7 @@ def create_history(payload: RecommendationHistoryCreateRequest, request: Request
         created = SQLiteRecommendationRepository(db).add(
             RecommendationSetRecord(
                 id=None,
+                user_id=session.user_id,
                 session_id=session.id,
                 recommendations_json=json.dumps(stored_payload),
                 created_at=now,
@@ -104,7 +106,7 @@ def get_history_detail(recommendation_id: int, request: Request) -> dict[str, An
     session = require_session(request)
     session_factory = create_session_factory(os.getenv("DATABASE_URL", "sqlite:///./agentmusic.db"))
     with session_factory() as db:
-        record = SQLiteRecommendationRepository(db).get_by_id_and_session_id(recommendation_id, session.id)
+        record = SQLiteRecommendationRepository(db).get_by_id_and_user_id(recommendation_id, session.user_id)
 
     if record is None:
         raise AppError(code="RESOURCE_NOT_FOUND", message="Recommendation history not found", status_code=404)
