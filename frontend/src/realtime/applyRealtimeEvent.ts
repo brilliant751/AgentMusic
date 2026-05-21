@@ -28,6 +28,7 @@ export function applyRealtimeEvent(event: WsEvent): void {
         : []
       if (tracks.length) {
         useRecommendationStore.getState().setRecommendations(tracks)
+        useChatStore.getState().appendRecommendations(tracks)
       }
     }
     return

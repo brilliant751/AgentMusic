@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import type { CSSProperties, FormEvent, UIEvent } from 'react'
+import type { CSSProperties, UIEvent } from 'react'
 import './index.css'
 import { apiClient } from './api/client'
 import { applyRealtimeEvent } from './realtime/applyRealtimeEvent'
@@ -45,10 +45,14 @@ function App() {
   const sendControl = usePlaybackStore((state) => state.sendControl)
   const togglePlayPause = usePlaybackStore((state) => state.togglePlayPause)
 
-  const recommendationItems = useRecommendationStore((state) => state.items)
   const recommendationError = useRecommendationStore((state) => state.error)
   const recommendationIsLoading = useRecommendationStore((state) => state.isLoading)
-  const generateRecommendations = useRecommendationStore((state) => state.generate)
+  const recommendationHistoryItems = useRecommendationStore((state) => state.historyItems)
+  const recommendationHistoryLoading = useRecommendationStore((state) => state.historyLoading)
+  const recommendationHistoryError = useRecommendationStore((state) => state.historyError)
+  const expandedHistoryId = useRecommendationStore((state) => state.expandedHistoryId)
+  const loadRecommendationHistory = useRecommendationStore((state) => state.loadHistory)
+  const toggleRecommendationHistoryExpanded = useRecommendationStore((state) => state.toggleExpanded)
 
   const lyricsLines = useLyricsStore((state) => state.lines)
   const lyricsCurrentLineIndex = useLyricsStore((state) => state.currentLineIndex)
@@ -68,8 +72,7 @@ function App() {
   const loadPreviousPlaylistTracks = usePlaylistStore((state) => state.loadPreviousPlaylistTracks)
 
   const [isDictating, setIsDictating] = useState(false)
-  const [recommendationPrompt, setRecommendationPrompt] = useState('')
-  const [sidebarTab, setSidebarTab] = useState<'playlists' | 'recommendations' | 'lyrics'>('playlists')
+  const [sidebarTab, setSidebarTab] = useState<'playlists' | 'lyrics'>('playlists')
   const [showProfile, setShowProfile] = useState(false)
   const [showPlaylistTracksDrawer, setShowPlaylistTracksDrawer] = useState(false)
   const [trackViewportHeight, setTrackViewportHeight] = useState(420)
@@ -123,6 +126,11 @@ function App() {
   }, [speechDictation])
 
   useEffect(() => {
+    if (!showProfile) return
+    void loadRecommendationHistory()
+  }, [showProfile, loadRecommendationHistory])
+
+  useEffect(() => {
     if (!trackViewportRef.current) return
     const resizeObserver = new ResizeObserver((entries) => {
       const entry = entries[0]
@@ -140,11 +148,6 @@ function App() {
     } catch (error) {
       authSetError(error instanceof Error ? error.message : 'Failed to start Spotify login')
     }
-  }
-
-  const handleRecommendationSubmit = (event: FormEvent) => {
-    event.preventDefault()
-    void generateRecommendations(recommendationPrompt.trim() || undefined)
   }
 
   const selectedPlaylist = useMemo(
@@ -199,6 +202,45 @@ function App() {
           <div className="profile-menu">
             <p>Status: <strong>{authStatus}</strong></p>
             <p>User: {authUserId ?? 'not connected'}</p>
+            <div className="account-history">
+              <p className="account-history-title">Recommendation History</p>
+              {recommendationHistoryLoading ? <p className="muted">Loading history...</p> : null}
+              {!recommendationHistoryLoading && recommendationHistoryError ? (
+                <p className="muted">{recommendationHistoryError}</p>
+              ) : null}
+              {!recommendationHistoryLoading && !recommendationHistoryError && recommendationHistoryItems.length === 0 ? (
+                <p className="muted">No recommendation history yet.</p>
+              ) : null}
+              {!recommendationHistoryLoading && !recommendationHistoryError && recommendationHistoryItems.length > 0 ? (
+                <div className="account-history-list">
+                  {recommendationHistoryItems.map((historyItem) => {
+                    const isExpanded = expandedHistoryId === historyItem.id
+                    return (
+                      <div key={historyItem.id} className="account-history-item">
+                        <button
+                          type="button"
+                          className="account-history-button"
+                          onClick={() => toggleRecommendationHistoryExpanded(historyItem.id)}
+                        >
+                          <strong>{historyItem.title}</strong>
+                          <span>{new Date(historyItem.createdAt).toLocaleString()}</span>
+                        </button>
+                        {isExpanded ? (
+                          <div className="account-history-tracks">
+                            {historyItem.tracks.map((track) => (
+                              <p key={`${historyItem.id}-${track.id}`}>
+                                <strong>{track.title}</strong>
+                                <span>{track.artist}</span>
+                              </p>
+                            ))}
+                          </div>
+                        ) : null}
+                      </div>
+                    )
+                  })}
+                </div>
+              ) : null}
+            </div>
           </div>
         ) : null}
       </header>
@@ -207,7 +249,6 @@ function App() {
         <aside className="panel sidebar-panel">
           <div className="tab-row">
             <button type="button" className={sidebarTab === 'playlists' ? 'tab active' : 'tab'} onClick={() => setSidebarTab('playlists')}>Playlists</button>
-            <button type="button" className={sidebarTab === 'recommendations' ? 'tab active' : 'tab'} onClick={() => setSidebarTab('recommendations')}>Recs</button>
             <button type="button" className={sidebarTab === 'lyrics' ? 'tab active' : 'tab'} onClick={() => setSidebarTab('lyrics')}>Lyrics</button>
           </div>
 
@@ -254,37 +295,14 @@ function App() {
                           }
                         >
                           <img src={getTrackCover(firstVisibleIndex + visibleIndex, track.imageUrl)} alt="" />
-                          <strong>{track.name}</strong>
-                          <span>{firstVisibleIndex + visibleIndex + 1}. {track.artists.join(', ')}</span>
+                          <strong>{firstVisibleIndex + visibleIndex + 1}. {track.name}</strong>
+                          <span>{track.artists.join(', ')}</span>
                         </button>
                       ))}
                     </div>
                   </div>
                 </div>
                 <p className="muted track-meta">Loaded {selectedTracks.length} / {selectedTrackMeta?.total ?? 0}</p>
-              </div>
-            </section>
-          ) : null}
-
-          {sidebarTab === 'recommendations' ? (
-            <section className="tab-panel">
-              <h2>Recommendations</h2>
-              <form className="recommendation-form" onSubmit={handleRecommendationSubmit}>
-                <input
-                  value={recommendationPrompt}
-                  onChange={(event) => setRecommendationPrompt(event.target.value)}
-                  placeholder="Prompt (optional), e.g. late-night city pop"
-                />
-                <button type="submit">Generate</button>
-              </form>
-              <div className="recommendation-list">
-                {recommendationItems.length === 0 ? <p className="muted">No recommendation set yet.</p> : null}
-                {recommendationItems.map((item) => (
-                  <p key={item.id}>
-                    <strong>{item.title}</strong>
-                    <span>{item.artist}</span>
-                  </p>
-                ))}
               </div>
             </section>
           ) : null}
@@ -331,6 +349,31 @@ function App() {
                             onClick={() => void triggerChatAction(index, message.id)}
                           >
                             {action.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  ) : message.type === 'recommendations' ? (
+                    <div className="chat-recommendations">
+                      <p className="muted">Recommended for you</p>
+                      <div className="chat-recommendation-row">
+                        {message.recommendations.map((track) => (
+                          <button
+                            key={track.id}
+                            type="button"
+                            className="chat-rec-card"
+                            onClick={() =>
+                              void sendControl('play', {
+                                uris: [track.uri ?? `spotify:track:${track.id}`],
+                              })
+                            }
+                            aria-label={`Play ${track.title} by ${track.artist}`}
+                          >
+                            <strong>{track.title}</strong>
+                            <span>{track.artist}</span>
+                            <span className="chat-rec-overlay" aria-hidden>
+                              ▶
+                            </span>
                           </button>
                         ))}
                       </div>

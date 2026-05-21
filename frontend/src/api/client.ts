@@ -31,6 +31,7 @@ export interface AgentCommandResponse {
   conversationId: string
   status: 'accepted'
   finalText?: string
+  recommendations?: RecommendationTrack[]
 }
 
 export interface AuthMeResponse {
@@ -174,6 +175,10 @@ export const apiClient = {
       method: 'POST',
       body: JSON.stringify({ prompt }),
     })
+  },
+
+  async getRecommendationHistory(): Promise<{ items: RecommendationHistoryItem[]; total: number }> {
+    return request<{ items: RecommendationHistoryItem[]; total: number }>('/api/v1/recommendations/history')
   },
 
   async getPlaylists(limit = 20, offset = 0): Promise<{ items: PlaylistItem[]; total: number; limit: number; offset: number }> {

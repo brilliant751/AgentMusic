@@ -16,6 +16,7 @@ vi.mock('../api/client', async () => {
       sendPlaybackControl: vi.fn(),
       getPlaybackState: vi.fn(),
       getCurrentLyrics: vi.fn(),
+      getRecommendationHistory: vi.fn(),
       getPlaylists: vi.fn(),
       getPlaylistTracks: vi.fn(),
     },
@@ -52,6 +53,10 @@ describe('frontend task10 flows', () => {
       items: [],
       isLoading: false,
       error: null,
+      historyItems: [],
+      historyLoading: false,
+      historyError: null,
+      expandedHistoryId: null,
     })
     vi.clearAllMocks()
   })
@@ -177,6 +182,76 @@ describe('frontend task10 flows', () => {
     const items = useRecommendationStore.getState().items
     expect(items).toHaveLength(1)
     expect(items[0]?.title).toBe('Night Drive')
+
+    const messages = useChatStore.getState().messages
+    const recMessage = messages.find((message) => message.type === 'recommendations')
+    expect(recMessage).toBeTruthy()
+    if (recMessage?.type === 'recommendations') {
+      expect(recMessage.recommendations[0]?.title).toBe('Night Drive')
+    }
+  })
+
+  it('keeps recommendation store agent-driven setters working', () => {
+    useRecommendationStore.getState().setRecommendations([
+      { id: 'r2', title: 'City Lights', artist: 'Nova', uri: 'spotify:track:r2' },
+    ])
+    expect(useRecommendationStore.getState().items).toHaveLength(1)
+    expect(useRecommendationStore.getState().items[0]?.title).toBe('City Lights')
+
+    useRecommendationStore.getState().setRecommendationError('oops')
+    expect(useRecommendationStore.getState().error).toBe('oops')
+
+    useRecommendationStore.getState().clearRecommendations()
+    expect(useRecommendationStore.getState().items).toEqual([])
+    expect(useRecommendationStore.getState().error).toBeNull()
+  })
+
+  it('loads recommendation history and normalizes tracks for account panel', async () => {
+    vi.mocked(apiClient.getRecommendationHistory).mockResolvedValue({
+      items: [
+        {
+          id: 100,
+          title: 'Night Session',
+          prompt: 'late night',
+          createdAt: '2026-05-21T09:30:00Z',
+          tracks: [{ id: 't-1', name: 'Moonlight', artist: 'Nova', uri: 'spotify:track:t-1' }],
+        },
+      ],
+      total: 1,
+    })
+
+    await useRecommendationStore.getState().loadHistory()
+
+    expect(apiClient.getRecommendationHistory).toHaveBeenCalledTimes(1)
+    expect(useRecommendationStore.getState().historyItems).toHaveLength(1)
+    expect(useRecommendationStore.getState().historyItems[0]?.tracks[0]).toEqual({
+      id: 't-1',
+      title: 'Moonlight',
+      artist: 'Nova',
+      uri: 'spotify:track:t-1',
+    })
+    expect(useRecommendationStore.getState().historyLoading).toBe(false)
+    expect(useRecommendationStore.getState().historyError).toBeNull()
+  })
+
+  it('sets history error when recommendation history loading fails', async () => {
+    vi.mocked(apiClient.getRecommendationHistory).mockRejectedValue(new Error('history failed'))
+
+    await useRecommendationStore.getState().loadHistory()
+
+    expect(useRecommendationStore.getState().historyLoading).toBe(false)
+    expect(useRecommendationStore.getState().historyError).toBe('history failed')
+  })
+
+  it('toggles expanded recommendation history row', () => {
+    useRecommendationStore.getState().toggleExpanded(5)
+    expect(useRecommendationStore.getState().expandedHistoryId).toBe(5)
+
+    useRecommendationStore.getState().toggleExpanded(5)
+    expect(useRecommendationStore.getState().expandedHistoryId).toBeNull()
+
+    useRecommendationStore.getState().toggleExpanded(7)
+    expect(useRecommendationStore.getState().expandedHistoryId).toBe(7)
   })
 
   it('updates currentTrack when playback.updated contains a new track', () => {

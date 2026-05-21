@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import { apiClient } from '../api/client'
+import type { RecommendationTrack } from '../api/client'
 import { usePlaybackStore } from './usePlaybackStore'
 
 interface ChatMessageBase {
@@ -30,7 +31,20 @@ interface ChatMessageCompanion extends ChatMessageBase {
   companion: CompanionPayload
 }
 
-type ChatMessage = ChatMessageText | ChatMessageCompanion
+interface RecommendationCard {
+  id: string
+  title: string
+  artist: string
+  uri?: string
+}
+
+interface ChatMessageRecommendations extends ChatMessageBase {
+  type: 'recommendations'
+  content: string
+  recommendations: RecommendationCard[]
+}
+
+type ChatMessage = ChatMessageText | ChatMessageCompanion | ChatMessageRecommendations
 
 interface ChatState {
   messages: ChatMessage[]
@@ -45,6 +59,7 @@ interface ChatState {
   appendAgentStep: (tool: string) => void
   appendAgentFinal: (text: string) => void
   receiveCompanionMessage: (payload: CompanionPayload) => void
+  appendRecommendations: (items: RecommendationCard[]) => void
   triggerAction: (index: number, messageId?: string) => Promise<void>
   clearMessages: () => void
 }
@@ -106,6 +121,17 @@ export const useChatStore = create<ChatState>()((set, get) => ({
 
     try {
       const result = await apiClient.sendAgentCommand(normalized)
+      if (Array.isArray(result.recommendations) && result.recommendations.length > 0) {
+        const cards = result.recommendations
+          .filter((track): track is RecommendationTrack => Boolean(track && typeof track.id === 'string'))
+          .map((track) => ({
+            id: track.id,
+            title: track.name,
+            artist: track.artist,
+            uri: track.uri,
+          }))
+        get().appendRecommendations(cards)
+      }
       if (isCompanionResponse(result)) {
         get().receiveCompanionMessage(result)
         return
@@ -221,6 +247,23 @@ export const useChatStore = create<ChatState>()((set, get) => ({
         activeAssistantMessageId: null,
       }
     })
+  },
+  appendRecommendations: (items) => {
+    if (!items.length) {
+      return
+    }
+    set((state) => ({
+      messages: [
+        ...state.messages,
+        {
+          id: crypto.randomUUID(),
+          role: 'system',
+          type: 'recommendations',
+          content: '',
+          recommendations: items,
+        },
+      ],
+    }))
   },
   triggerAction: async (index, messageId) => {
     const messages = get().messages
