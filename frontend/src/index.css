@@ -571,3 +571,152 @@ button.tab.active {
     gap: 10px;
   }
 }
+
+/* === Scene Button Bar === */
+.scene-bar {
+  display: flex;
+  gap: 8px;
+  padding: 8px 12px;
+  overflow-x: auto;
+  flex-shrink: 0;
+}
+.scene-btn {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 14px;
+  border-radius: 20px;
+  border: 1px solid #3d3d3d;
+  background: #1c1c1c;
+  color: #ccc;
+  font-size: 13px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.15s;
+}
+.scene-btn:hover {
+  border-color: #7c5cfc;
+  background: #2a1a4a;
+  color: #fff;
+}
+.scene-btn.active {
+  border-color: #7c5cfc;
+  background: #3a2a6a;
+  color: #fff;
+}
+.scene-btn .icon { font-size: 16px; }
+.scene-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* === Persona Panel === */
+.persona-panel {
+  border-top: 1px solid #2a2a30;
+  padding: 12px;
+}
+.persona-panel h3 {
+  font-size: 14px;
+  margin: 0 0 8px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+.persona-section {
+  margin-bottom: 12px;
+}
+.persona-section-title {
+  font-size: 11px;
+  color: #888;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  margin-bottom: 6px;
+}
+.persona-tag-cloud {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.persona-tag {
+  background: linear-gradient(135deg, #2a1a4a, #1a2a4a);
+  border: 1px solid #3a2a5a;
+  padding: 4px 12px;
+  border-radius: 16px;
+  font-size: 12px;
+}
+.persona-energy-bar {
+  height: 6px;
+  border-radius: 3px;
+  background: #2a2a30;
+  margin: 4px 0;
+  overflow: hidden;
+}
+.persona-energy-bar .fill {
+  height: 100%;
+  border-radius: 3px;
+  background: linear-gradient(90deg, #7c5cfc, #60a5fa);
+}
+.persona-negative-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 0;
+  font-size: 13px;
+}
+.persona-negative-item button {
+  background: none;
+  border: none;
+  color: #f87171;
+  cursor: pointer;
+  font-size: 14px;
+}
+.persona-mood-chart {
+  display: flex;
+  gap: 4px;
+  align-items: flex-end;
+  height: 60px;
+  padding: 8px 0;
+}
+.persona-mood-bar {
+  flex: 1;
+  background: #7c5cfc;
+  border-radius: 3px 3px 0 0;
+  min-height: 4px;
+  position: relative;
+}
+.persona-mood-bar:hover { opacity: 0.8; }
+
+/* === Review Cards === */
+.daily-review-banner {
+  background: linear-gradient(135deg, #1a1a24, #161620);
+  border: 1px solid #2a2a30;
+  border-radius: 12px;
+  padding: 12px 16px;
+  margin: 0 12px 8px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.daily-review-banner .mood-icon { font-size: 24px; }
+.daily-review-banner .info { flex: 1; }
+.daily-review-banner .info strong { display: block; font-size: 14px; }
+.daily-review-banner .info span { font-size: 12px; color: #888; }
+
+.weekly-review-card {
+  background: linear-gradient(135deg, #1a1a24, #161620);
+  border: 1px solid #2a2a30;
+  border-radius: 12px;
+  padding: 14px;
+  margin: 8px 12px;
+}
+.weekly-review-card h4 {
+  font-size: 13px;
+  margin: 0 0 8px;
+  color: #7c5cfc;
+}
+.weekly-review-card .summary {
+  font-size: 13px;
+  color: #ccc;
+  font-style: italic;
+}

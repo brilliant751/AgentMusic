@@ -196,6 +196,52 @@ export const apiClient = {
       `/api/v1/playlists/${playlistId}/tracks?limit=${limit}&offset=${offset}`,
     )
   },
+
+  async activateScene(sceneId: string, mode: 'replace' | 'queue' = 'replace'): Promise<{
+    scene: string; label: string; tracks: RecommendationTrack[]; ambient: boolean
+  }> {
+    return request('/api/v1/scene/activate', {
+      method: 'POST',
+      body: JSON.stringify({ scene_id: sceneId, mode }),
+    })
+  },
+
+  async getPersona(): Promise<{
+    language_breakdown: Record<string, number>
+    energy_profile: { gentle: number; rhythmic: number; intense: number }
+    negative_preferences: string[]
+    mood_timeline_7d: Array<{ date: string; primary_mood: string; energy_avg: number }>
+    exploration_rate: number
+    weekly_delta: Record<string, string>
+  }> {
+    return request('/api/v1/user/persona')
+  },
+
+  async updateNegativePreferences(items: string[]): Promise<{ status: string }> {
+    return request('/api/v1/user/negative-preferences', {
+      method: 'PUT',
+      body: JSON.stringify({ items }),
+    })
+  },
+
+  async getDailyReview(): Promise<{
+    date: string
+    mood_timeline: Array<{ hour: number; mood: string; energy: number }>
+    primary_mood: string
+  }> {
+    return request('/api/v1/review/daily')
+  },
+
+  async getWeeklyReview(): Promise<{
+    week_start: string
+    week_end: string
+    energy_curve: Array<{ date: string; primary_mood: string; energy_avg: number }>
+    top_tracks: Array<{ name: string; artist: string; play_count: number }>
+    best_recommendation: { date: string; track: { name: string; artist: string } } | null
+    ai_summary: string
+  }> {
+    return request('/api/v1/review/weekly')
+  },
 }
 
 export { ApiError }
