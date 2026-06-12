@@ -105,6 +105,7 @@ function App() {
   const [showPlaylistTracksDrawer, setShowPlaylistTracksDrawer] = useState(false)
   const [trackViewportHeight, setTrackViewportHeight] = useState(420)
   const [trackScrollTop, setTrackScrollTop] = useState(0)
+  const [newNegativePref, setNewNegativePref] = useState('')
 
   const trackViewportRef = useRef<HTMLDivElement | null>(null)
 
@@ -410,6 +411,28 @@ function App() {
                     ))}
                   </div>
                 )}
+                <div className="persona-section">
+                  <div className="persona-add-negative" style={{ display: 'flex', gap: 6 }}>
+                    <input
+                      type="text"
+                      placeholder="输入不喜欢的类型..."
+                      value={newNegativePref}
+                      onChange={(e) => setNewNegativePref(e.target.value)}
+                      style={{ flex: 1, fontSize: 12, padding: '4px 8px', borderRadius: 6, border: '1px solid #3a3a3a', background: '#1a1a1a', color: '#eaeaea' }}
+                    />
+                    <button
+                      style={{ padding: '4px 10px', fontSize: 12, background: '#7c5cfc', border: 'none', borderRadius: 6, color: '#fff', cursor: 'pointer' }}
+                      disabled={!newNegativePref.trim()}
+                      onClick={async () => {
+                        const updated = [...(personaData?.negative_preferences ?? []), newNegativePref.trim()]
+                        await personaUpdateNeg(updated)
+                        setNewNegativePref('')
+                      }}
+                    >
+                      添加
+                    </button>
+                  </div>
+                </div>
 
                 {personaData.mood_timeline_7d.length > 0 && (
                   <div className="persona-section">
