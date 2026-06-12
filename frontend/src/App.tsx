@@ -106,6 +106,7 @@ function App() {
   const [trackViewportHeight, setTrackViewportHeight] = useState(420)
   const [trackScrollTop, setTrackScrollTop] = useState(0)
   const [newNegativePref, setNewNegativePref] = useState('')
+  const [playlistGenError, setPlaylistGenError] = useState<string | null>(null)
 
   const trackViewportRef = useRef<HTMLDivElement | null>(null)
 
@@ -587,6 +588,22 @@ function App() {
               </button>
             ) : null}
             <button type="button" onClick={() => void sendMessage()}>Send</button>
+            <button
+              type="button"
+              style={{ background: '#7c5cfc' }}
+              disabled={!chatPendingInput.trim() || chatIsLoading}
+              onClick={async () => {
+                if (!chatPendingInput.trim()) return
+                try {
+                  const result = await apiClient.generatePlaylist(chatPendingInput.trim())
+                  alert(`✅ 歌单已创建：${result.name}\n${result.external_url}`)
+                } catch (error) {
+                  setPlaylistGenError(error instanceof Error ? error.message : '生成失败')
+                }
+              }}
+            >
+              生成歌单
+            </button>
           </div>
           <div className="chat-presets">
             {CHAT_PRESET_PROMPTS.map((prompt) => (
@@ -623,8 +640,8 @@ function App() {
         </div>
       </section>
 
-      {(authError || chatError || playbackError || recommendationError || lyricsError || playlistError) && (
-        <div className="status error">{authError || chatError || playbackError || recommendationError || lyricsError || playlistError}</div>
+      {(authError || chatError || playbackError || recommendationError || lyricsError || playlistError || playlistGenError) && (
+        <div className="status error">{authError || chatError || playbackError || recommendationError || lyricsError || playlistError || playlistGenError}</div>
       )}
 
       {(chatIsLoading || playbackIsLoading || recommendationIsLoading || lyricsIsLoading || playlistIsLoading) && (

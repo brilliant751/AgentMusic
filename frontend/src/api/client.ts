@@ -242,6 +242,20 @@ export const apiClient = {
   }> {
     return request('/api/v1/review/weekly')
   },
+
+  async generatePlaylist(prompt: string, count = 12): Promise<{
+    playlist_id: string
+    name: string
+    description: string
+    uri: string
+    external_url: string
+    tracks_count: number
+  }> {
+    return request('/api/v1/playlist/generate', {
+      method: 'POST',
+      body: JSON.stringify({ prompt, count }),
+    })
+  },
 }
 
 export { ApiError }
