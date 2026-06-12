@@ -18,6 +18,7 @@ class UserPreferenceRecord:
     seed_artists_json: str
     seed_genres_json: str
     mood: str | None
+    negative_preferences_json: str = "[]"
 
 
 class UserPreferenceRepository(Protocol):
@@ -135,4 +136,5 @@ class SQLiteUserPreferenceRepository(UserPreferenceRepository):
             seed_artists_json=model.seed_artists_json,
             seed_genres_json=model.seed_genres_json,
             mood=model.mood,
+            negative_preferences_json=model.negative_preferences_json,
         )

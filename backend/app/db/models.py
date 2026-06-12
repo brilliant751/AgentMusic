@@ -32,6 +32,19 @@ class SpotifyTokenModel(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
 
 
+class MoodLogModel(Base):
+    __tablename__ = "mood_logs"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[str] = mapped_column(String(128), index=True, nullable=False)
+    session_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    mood_label: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    energy_level: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    scene_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    source: Mapped[str] = mapped_column(String(16), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+
 class ChatHistoryModel(Base):
     __tablename__ = "chat_history"
 
@@ -60,4 +73,5 @@ class UserPreferenceModel(Base):
     seed_artists_json: Mapped[str] = mapped_column(Text, default="[]")
     seed_genres_json: Mapped[str] = mapped_column(Text, default="[]")
     mood: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    negative_preferences_json: Mapped[str] = mapped_column(Text, default="[]")
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
