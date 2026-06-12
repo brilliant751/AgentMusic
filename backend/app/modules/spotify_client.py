@@ -177,6 +177,38 @@ class SpotifyClient:
             query={"q": q, "type": "track", "limit": max(1, min(limit, 10))},
         )
 
+    def create_playlist(self, access_token: str, name: str, description: str = "", public: bool = False) -> dict[str, Any]:
+        user = self.get_current_user_profile(access_token)
+        user_id = user.get("id")
+        if not isinstance(user_id, str):
+            raise AppError(code="SPOTIFY_USER_ID_MISSING", message="Could not determine Spotify user ID", status_code=502)
+        return self._request_api(
+            "POST",
+            f"/users/{user_id}/playlists",
+            access_token=access_token,
+            json_body={
+                "name": name,
+                "description": description,
+                "public": public,
+            },
+        )
+
+    def add_tracks_to_playlist(self, access_token: str, playlist_id: str, uris: list[str]) -> dict[str, Any]:
+        sanitized = [str(u) for u in uris if isinstance(u, str) and u.strip() and u.startswith("spotify:track:")]
+        if not sanitized:
+            raise AppError(code="NO_VALID_TRACK_URIS", message="No valid Spotify track URIs provided", status_code=400)
+        chunks = [sanitized[i:i + 100] for i in range(0, len(sanitized), 100)]
+        results = []
+        for chunk in chunks:
+            result = self._request_api(
+                "POST",
+                f"/playlists/{playlist_id}/tracks",
+                access_token=access_token,
+                json_body={"uris": chunk},
+            )
+            results.append(result)
+        return {"snapshot_ids": results}
+
     def _post_token(self, data: dict[str, Any]) -> dict[str, Any]:
         headers = {
             "Content-Type": "application/x-www-form-urlencoded",
