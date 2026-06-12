@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 from typing import Generator
 
 from sqlalchemy.orm import Session
@@ -15,8 +16,18 @@ def init_session_factory(database_url: str) -> None:
     _session_factory = create_session_factory(database_url)
 
 
+def get_session_factory():
+    return _session_factory
+
+
 def get_db() -> Generator[Session, None, None]:
-    if _session_factory is None:
-        raise RuntimeError("Session factory not initialized")
-    with _session_factory() as session:
+    """Return a DB session from DATABASE_URL env var, or the global factory, or default."""
+    url = os.getenv("DATABASE_URL")
+    if url is not None:
+        factory = create_session_factory(url)
+    elif _session_factory is not None:
+        factory = _session_factory
+    else:
+        factory = create_session_factory("sqlite:///./agentmusic.db")
+    with factory() as session:
         yield session

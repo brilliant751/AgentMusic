@@ -3,11 +3,13 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, Field
 
 from app.api.v1._session import require_session
-from app.db.session import create_session_factory
+from sqlalchemy.orm import Session
+
+from app.db.dependencies import get_db
 from app.modules.scene_service import scene_service
 from app.repositories.mood_log_repository import MoodLogRecord, SQLiteMoodLogRepository
 
@@ -20,7 +22,7 @@ class SceneActivateRequest(BaseModel):
 
 
 @router.post("/activate")
-def activate(payload: SceneActivateRequest, request: Request) -> dict[str, Any]:
+def activate(payload: SceneActivateRequest, request: Request, db: Session = Depends(get_db)) -> dict[str, Any]:
     session = require_session(request)
     result = scene_service.activate(
         user_id=session.user_id,
@@ -29,18 +31,16 @@ def activate(payload: SceneActivateRequest, request: Request) -> dict[str, Any]:
     )
 
     # Record mood log
-    session_factory = create_session_factory()
-    with session_factory() as db:
-        repo = SQLiteMoodLogRepository(db)
-        repo.add(MoodLogRecord(
-            id=None,
-            user_id=session.user_id,
-            session_id=session.id,
-            mood_label=None,
-            energy_level=None,
-            scene_id=payload.scene_id,
-            source="scene",
-            created_at=datetime.utcnow(),
-        ))
+    repo = SQLiteMoodLogRepository(db)
+    repo.add(MoodLogRecord(
+        id=None,
+        user_id=session.user_id,
+        session_id=session.id,
+        mood_label=None,
+        energy_level=None,
+        scene_id=payload.scene_id,
+        source="scene",
+        created_at=datetime.utcnow(),
+    ))
 
     return result

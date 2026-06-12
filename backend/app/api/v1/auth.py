@@ -2,10 +2,11 @@ from __future__ import annotations
 
 import os
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 from fastapi.responses import RedirectResponse
+from sqlalchemy.orm import Session
 
-from app.db.session import create_session_factory
+from app.db.dependencies import get_db
 from app.modules.auth import auth_service
 
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -18,10 +19,8 @@ def login() -> dict[str, str]:
 
 
 @router.get("/callback")
-def callback(state: str, code: str | None = None, scope: str | None = None) -> RedirectResponse:
-    session_factory = create_session_factory(os.getenv("DATABASE_URL", "sqlite:///./agentmusic.db"))
-    with session_factory() as db:
-        result = auth_service.handle_callback(state=state, code=code, scope=scope, db=db)
+def callback(state: str, code: str | None = None, scope: str | None = None, db: Session = Depends(get_db)) -> RedirectResponse:
+    result = auth_service.handle_callback(state=state, code=code, scope=scope, db=db)
 
     redirect_to = os.getenv("FRONTEND_REDIRECT_URL", "http://127.0.0.1:5173")
     cookie_name = os.getenv("SESSION_COOKIE_NAME", "agentmusic_session")

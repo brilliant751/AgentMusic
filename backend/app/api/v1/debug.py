@@ -2,10 +2,11 @@ from __future__ import annotations
 
 import os
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Depends, Request
+from sqlalchemy.orm import Session
 
 from app.core.errors import AppError
-from app.db.session import create_session_factory
+from app.db.dependencies import get_db
 from app.repositories.spotify_token_repository import SQLiteSpotifyTokenRepository
 
 from ._session import require_session
@@ -14,14 +15,12 @@ router = APIRouter(prefix="/debug", tags=["debug"])
 
 
 @router.get("/spotify-scopes")
-def get_spotify_scopes(request: Request) -> dict[str, object]:
+def get_spotify_scopes(request: Request, db: Session = Depends(get_db)) -> dict[str, object]:
     session = require_session(request)
     required_scope_raw = os.getenv("SPOTIFY_SCOPE", "")
     required_scopes = [scope for scope in required_scope_raw.split(" ") if scope]
 
-    session_factory = create_session_factory(os.getenv("DATABASE_URL", "sqlite:///./agentmusic.db"))
-    with session_factory() as db:
-        token = SQLiteSpotifyTokenRepository(db).get_by_user_id(session.user_id)
+    token = SQLiteSpotifyTokenRepository(db).get_by_user_id(session.user_id)
 
     if token is None:
         raise AppError(code="SPOTIFY_TOKEN_NOT_FOUND", message="Spotify token not found for current user", status_code=401)
