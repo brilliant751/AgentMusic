@@ -9,6 +9,7 @@ from .agent import router as agent_router
 from .auth import router as auth_router
 from .debug import router as debug_router
 from .lyrics import router as lyrics_router
+from .persona import router as persona_router
 from .playback import router as playback_router
 from .playlists import router as playlists_router
 from .queue import router as queue_router
@@ -19,6 +20,7 @@ router = APIRouter(prefix="/api/v1")
 router.include_router(auth_router)
 router.include_router(debug_router)
 router.include_router(agent_router)
+router.include_router(persona_router)
 router.include_router(playback_router)
 router.include_router(queue_router)
 router.include_router(playlists_router)
