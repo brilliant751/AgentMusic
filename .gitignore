@@ -15,13 +15,17 @@ dist-ssr
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json
-.idea
+.idea/
 .DS_Store
 *.suo
 *.ntvs*
 *.njsproj
 *.sln
 *.sw?
+.atomcode/
+.cursor/
+.trae/
+.codex/
 
 *.egg-info/
 .env
@@ -31,6 +35,7 @@ __pycache__/
 *.pyo
 *.pyd
 *.sqlite3
+*.db
 
 .pytest_cache/
 
