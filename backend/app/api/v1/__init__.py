@@ -13,6 +13,7 @@ from .playback import router as playback_router
 from .playlists import router as playlists_router
 from .queue import router as queue_router
 from .recommendations import router as recommendations_router
+from .scene import router as scene_router
 
 router = APIRouter(prefix="/api/v1")
 router.include_router(auth_router)
@@ -22,6 +23,7 @@ router.include_router(playback_router)
 router.include_router(queue_router)
 router.include_router(playlists_router)
 router.include_router(recommendations_router)
+router.include_router(scene_router)
 router.include_router(lyrics_router)
 
 
