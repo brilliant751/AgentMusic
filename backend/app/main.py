@@ -29,6 +29,7 @@ from app.core.config import get_settings
 from app.core.errors import register_exception_handlers
 from app.db.models import Base
 from app.db.session import create_sqlite_engine
+from app.db.dependencies import init_session_factory
 
 app = FastAPI()
 
@@ -62,6 +63,7 @@ app.add_middleware(
 # Load centralized config once at startup.
 settings = get_settings()
 logger.info("Config loaded (DATABASE_URL + SPOTIFY_*/GLM_*/SESSION_* envs)")
+init_session_factory(settings.database_url)
 
 engine = create_sqlite_engine(settings.database_url)
 Base.metadata.create_all(bind=engine)
