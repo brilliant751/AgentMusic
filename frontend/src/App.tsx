@@ -10,6 +10,9 @@ import { usePlaybackStore } from './stores/usePlaybackStore'
 import { useRecommendationStore } from './stores/useRecommendationStore'
 import { useLyricsStore } from './stores/useLyricsStore'
 import { usePlaylistStore } from './stores/usePlaylistStore'
+import { useSceneStore } from './stores/useSceneStore'
+import { usePersonaStore } from './stores/usePersonaStore'
+import { useReviewStore } from './stores/useReviewStore'
 import { createSpeechDictationController, isSpeechDictationSupported } from './utils/speechDictation'
 import coverNeonCity from './assets/generated/cover-neon-city.png'
 import coverVioletTunnel from './assets/generated/cover-violet-tunnel.png'
@@ -20,6 +23,15 @@ const TRACK_ROW_HEIGHT = 56
 const TRACK_OVERSCAN = 6
 const GENERATED_COVERS = [coverNeonCity, coverVioletTunnel, coverCrystalSmoke]
 const CHAT_PRESET_PROMPTS = ['你能为我做什么', '介绍一下你自己', '我想听周杰伦的《夜曲》']
+
+const SCENE_BUTTONS = [
+  { id: 'focus', icon: '🧘', label: '专注' },
+  { id: 'workout', icon: '🏃', label: '运动' },
+  { id: 'sleep', icon: '😴', label: '睡前' },
+  { id: 'commute', icon: '🚇', label: '通勤' },
+  { id: 'rainy', icon: '🌧️', label: '雨天' },
+  { id: 'healing', icon: '💜', label: '疗愈' },
+] as const
 
 function App() {
   const authStatus = useAuthStore((state) => state.status)
@@ -70,6 +82,22 @@ function App() {
   const selectPlaylist = usePlaylistStore((state) => state.selectPlaylist)
   const loadNextPlaylistTracks = usePlaylistStore((state) => state.loadNextPlaylistTracks)
   const loadPreviousPlaylistTracks = usePlaylistStore((state) => state.loadPreviousPlaylistTracks)
+
+  const sceneActivateScene = useSceneStore((state) => state.activateScene)
+  const sceneActiveId = useSceneStore((state) => state.activeSceneId)
+  const sceneIsLoading = useSceneStore((state) => state.isLoading)
+
+  const personaData = usePersonaStore((state) => state.data)
+  const personaIsLoading = usePersonaStore((state) => state.isLoading)
+  const personaIsPanelOpen = usePersonaStore((state) => state.isPanelOpen)
+  const personaLoad = usePersonaStore((state) => state.loadPersona)
+  const personaToggle = usePersonaStore((state) => state.togglePanel)
+  const personaUpdateNeg = usePersonaStore((state) => state.updateNegativePreferences)
+
+  const reviewDaily = useReviewStore((state) => state.daily)
+  const reviewWeekly = useReviewStore((state) => state.weekly)
+  const reviewLoadDaily = useReviewStore((state) => state.loadDaily)
+  const reviewLoadWeekly = useReviewStore((state) => state.loadWeekly)
 
   const [isDictating, setIsDictating] = useState(false)
   const [sidebarTab, setSidebarTab] = useState<'playlists' | 'lyrics'>('playlists')
@@ -129,6 +157,13 @@ function App() {
     if (!showProfile) return
     void loadRecommendationHistory()
   }, [showProfile, loadRecommendationHistory])
+
+  useEffect(() => {
+    void personaLoad()
+    void reviewLoadDaily()
+    void reviewLoadWeekly()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   useEffect(() => {
     if (!trackViewportRef.current) return
@@ -320,10 +355,132 @@ function App() {
               </div>
             </section>
           ) : null}
+
+          {/* Music Persona Panel */}
+          <div className="persona-panel">
+            <h3 onClick={personaToggle}>
+              🎭 我的音乐人格 {personaIsPanelOpen ? '▼' : '▶'}
+            </h3>
+            {personaIsPanelOpen && personaData && (
+              <>
+                <div className="persona-section">
+                  <div className="persona-section-title">语种偏好</div>
+                  <div className="persona-tag-cloud">
+                    {Object.entries(personaData.language_breakdown).map(([lang, pct]) => (
+                      <span key={lang} className="persona-tag">
+                        {lang === 'chinese' ? '🇨🇳' : lang === 'english' ? '🇬🇧' : '🌍'} {lang} {Math.round(pct * 100)}%
+                      </span>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="persona-section">
+                  <div className="persona-section-title">能量偏好</div>
+                  <div>
+                    <span style={{ fontSize: 12 }}>轻柔</span>
+                    <div className="persona-energy-bar">
+                      <div className="fill" style={{ width: `${personaData.energy_profile.gentle}%` }} />
+                    </div>
+                  </div>
+                  <div>
+                    <span style={{ fontSize: 12 }}>律动</span>
+                    <div className="persona-energy-bar">
+                      <div className="fill" style={{ width: `${personaData.energy_profile.rhythmic}%` }} />
+                    </div>
+                  </div>
+                  <div>
+                    <span style={{ fontSize: 12 }}>激昂</span>
+                    <div className="persona-energy-bar">
+                      <div className="fill" style={{ width: `${personaData.energy_profile.intense}%` }} />
+                    </div>
+                  </div>
+                </div>
+
+                {personaData.negative_preferences.length > 0 && (
+                  <div className="persona-section">
+                    <div className="persona-section-title">⛔ 不喜欢</div>
+                    {personaData.negative_preferences.map((item, i) => (
+                      <div key={i} className="persona-negative-item">
+                        <span>{item}</span>
+                        <button onClick={async () => {
+                          const updated = personaData.negative_preferences.filter((_, idx) => idx !== i)
+                          await personaUpdateNeg(updated)
+                        }}>✕</button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {personaData.mood_timeline_7d.length > 0 && (
+                  <div className="persona-section">
+                    <div className="persona-section-title">近 7 天情绪</div>
+                    <div className="persona-mood-chart">
+                      {personaData.mood_timeline_7d.map((day) => (
+                        <div
+                          key={day.date}
+                          className="persona-mood-bar"
+                          style={{ height: `${Math.max(4, day.energy_avg * 10)}px` }}
+                          title={`${day.date}: ${day.primary_mood} (${day.energy_avg})`}
+                        />
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </>
+            )}
+            {personaIsPanelOpen && personaIsLoading && (
+              <div className="status loading">加载中...</div>
+            )}
+          </div>
+
+          {reviewWeekly && (
+            <div className="weekly-review-card">
+              <h4>📊 本周回顾</h4>
+              <div style={{ fontSize: 12, color: '#888', marginBottom: 8 }}>
+                {reviewWeekly.week_start} ~ {reviewWeekly.week_end}
+              </div>
+              {reviewWeekly.top_tracks.length > 0 && (
+                <div style={{ marginBottom: 8 }}>
+                  <div className="persona-section-title">本周最爱</div>
+                  {reviewWeekly.top_tracks.map((track, i) => (
+                    <div key={i} style={{ fontSize: 13, padding: '2px 0' }}>
+                      {i + 1}. {track.name}
+                      <span className="muted"> — {track.artist}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+              <div className="summary">💬 {reviewWeekly.ai_summary}</div>
+            </div>
+          )}
         </aside>
 
         <section className="panel chat-panel" style={{ '--chat-bg-image': `url(${chatBgDeepPurple})` } as CSSProperties}>
           <h2>Agents Chat</h2>
+          <div className="scene-bar">
+            {SCENE_BUTTONS.map((btn) => (
+              <button
+                key={btn.id}
+                className={`scene-btn${sceneActiveId === btn.id ? ' active' : ''}`}
+                disabled={sceneIsLoading}
+                onClick={() => void sceneActivateScene(btn.id)}
+              >
+                <span className="icon">{btn.icon}</span>
+                {btn.label}
+              </button>
+            ))}
+          </div>
+          {reviewDaily && (
+            <div className="daily-review-banner">
+              <span className="mood-icon">
+                {reviewDaily.primary_mood === 'focused' ? '🎯' : reviewDaily.primary_mood === 'relaxed' ? '😌' : '🎵'}
+              </span>
+              <div className="info">
+                <strong>今日心情 · {reviewDaily.primary_mood}</strong>
+                <span>已记录 {reviewDaily.mood_timeline.length} 个情绪时刻</span>
+              </div>
+            </div>
+          )}
           <div className="chat-log">
             {chatMessages.length === 0 ? <p className="muted">No messages yet.</p> : null}
             {chatMessages.map((message) => (
