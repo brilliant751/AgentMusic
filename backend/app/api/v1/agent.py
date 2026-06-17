@@ -13,6 +13,7 @@ from app.modules.agent import agent_command_service
 from app.modules.realtime.manager import realtime_manager
 from app.repositories.chat_history_repository import SQLiteChatHistoryRepository
 from app.repositories.recommendation_repository import SQLiteRecommendationRepository
+from app.repositories.session_repository import SQLiteSessionRepository
 
 from ._session import require_session
 
@@ -56,3 +57,48 @@ async def command(payload: AgentCommandRequest, request: Request, db: Session = 
         if isinstance(tracks, list):
             response["recommendations"] = tracks
     return response
+
+
+@router.get("/conversations")
+async def list_conversations(request: Request, db: Session = Depends(get_db)) -> dict:
+    session = require_session(request)
+    session_repo = SQLiteSessionRepository(db)
+    sessions = session_repo.list_by_user_id(session.user_id)
+
+    chat_repo = SQLiteChatHistoryRepository(db)
+    items = []
+    for s in sessions:
+        messages = chat_repo.list_by_session_id(s.id)
+        # First user message as title, or fallback
+        title = "(empty)"
+        for msg in messages:
+            if msg.role == "user":
+                title = msg.content[:50]
+                break
+        items.append({
+            "id": s.id,
+            "title": title,
+            "messageCount": len(messages),
+            "startedAt": s.started_at.isoformat() if s.started_at else None,
+        })
+    return {"items": items, "total": len(items)}
+
+
+@router.get("/conversations/{session_id}/messages")
+async def get_conversation_messages(
+    session_id: str,
+    request: Request,
+    db: Session = Depends(get_db),
+) -> dict:
+    require_session(request)
+    chat_repo = SQLiteChatHistoryRepository(db)
+    records = chat_repo.list_by_session_id(session_id)
+    messages = [
+        {
+            "role": r.role,
+            "content": r.content,
+            "createdAt": r.created_at.isoformat() if r.created_at else None,
+        }
+        for r in records
+    ]
+    return {"sessionId": session_id, "messages": messages}

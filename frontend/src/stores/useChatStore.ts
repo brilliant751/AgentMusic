@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import { apiClient } from '../api/client'
-import type { RecommendationTrack } from '../api/client'
+import type { ConversationSummary, ConversationMessage, RecommendationTrack } from '../api/client'
 import { usePlaybackStore } from './usePlaybackStore'
 
 interface ChatMessageBase {
@@ -53,6 +53,10 @@ interface ChatState {
   error: string | null
   activeAssistantMessageId: string | null
   streamIntervalId: number | null
+  // Conversation history
+  conversations: ConversationSummary[]
+  conversationsLoading: boolean
+  currentConversationId: string | null
   setPendingInput: (value: string) => void
   sendMessage: () => Promise<void>
   sendPresetMessage: (content: string) => Promise<void>
@@ -62,6 +66,10 @@ interface ChatState {
   appendRecommendations: (items: RecommendationCard[]) => void
   triggerAction: (index: number, messageId?: string) => Promise<void>
   clearMessages: () => void
+  // Conversation history methods
+  loadConversations: () => Promise<void>
+  switchConversation: (conversationId: string) => Promise<void>
+  startNewConversation: () => void
 }
 
 const isCompanionResponse = (
@@ -85,6 +93,9 @@ export const useChatStore = create<ChatState>()((set, get) => ({
   error: null,
   activeAssistantMessageId: null,
   streamIntervalId: null,
+  conversations: [],
+  conversationsLoading: false,
+  currentConversationId: null,
   setPendingInput: (value) => {
     set({ pendingInput: value })
   },
@@ -121,6 +132,10 @@ export const useChatStore = create<ChatState>()((set, get) => ({
 
     try {
       const result = await apiClient.sendAgentCommand(normalized)
+      // Track current conversation from server response
+      if (result.conversationId) {
+        set({ currentConversationId: result.conversationId })
+      }
       if (Array.isArray(result.recommendations) && result.recommendations.length > 0) {
         const cards = result.recommendations
           .filter((track): track is RecommendationTrack => Boolean(track && typeof track.id === 'string'))
@@ -296,6 +311,56 @@ export const useChatStore = create<ChatState>()((set, get) => ({
       error: null,
       activeAssistantMessageId: null,
       streamIntervalId: null,
+      currentConversationId: null,
+    })
+  },
+  loadConversations: async () => {
+    set({ conversationsLoading: true })
+    try {
+      const result = await apiClient.getConversations()
+      set({ conversations: result.items, conversationsLoading: false })
+    } catch (error) {
+      set({ conversationsLoading: false })
+    }
+  },
+  switchConversation: async (conversationId) => {
+    const state = get()
+    if (state.streamIntervalId !== null) {
+      window.clearInterval(state.streamIntervalId)
+    }
+    set({ isLoading: false, streamIntervalId: null })
+
+    try {
+      const result = await apiClient.getConversationMessages(conversationId)
+      const messages: ChatMessage[] = result.messages.map((msg: ConversationMessage) => ({
+        id: crypto.randomUUID(),
+        role: msg.role as 'user' | 'assistant' | 'system',
+        content: msg.content,
+      }))
+      set({
+        messages,
+        currentConversationId: conversationId,
+        pendingInput: '',
+        error: null,
+        activeAssistantMessageId: null,
+      })
+    } catch (error) {
+      set({ error: error instanceof Error ? error.message : 'Failed to load conversation' })
+    }
+  },
+  startNewConversation: () => {
+    const state = get()
+    if (state.streamIntervalId !== null) {
+      window.clearInterval(state.streamIntervalId)
+    }
+    set({
+      messages: [],
+      pendingInput: '',
+      isLoading: false,
+      error: null,
+      activeAssistantMessageId: null,
+      streamIntervalId: null,
+      currentConversationId: null,
     })
   },
 }))

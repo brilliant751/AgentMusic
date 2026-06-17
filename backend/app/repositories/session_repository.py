@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Protocol
 
+from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
@@ -23,6 +24,8 @@ class SessionRepository(Protocol):
     def create(self, record: SessionRecord) -> SessionRecord: ...
 
     def get_by_id(self, session_id: str) -> SessionRecord | None: ...
+
+    def list_by_user_id(self, user_id: str) -> list[SessionRecord]: ...
 
 
 class SQLiteSessionRepository(SessionRepository):
@@ -51,6 +54,14 @@ class SQLiteSessionRepository(SessionRepository):
         if model is None:
             return None
         return self._to_record(model)
+
+    def list_by_user_id(self, user_id: str) -> list[SessionRecord]:
+        stmt = (
+            select(SessionModel)
+            .where(SessionModel.user_id == user_id)
+            .order_by(SessionModel.started_at.desc())
+        )
+        return [self._to_record(m) for m in self._db.execute(stmt).scalars().all()]
 
     @staticmethod
     def _to_record(model: SessionModel) -> SessionRecord:

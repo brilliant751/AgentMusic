@@ -155,15 +155,7 @@ body {
     var(--chat-bg-image, none) center/cover no-repeat;
 }
 
-.sidebar-panel {
-  min-height: 0;
-  display: grid;
-  grid-template-rows: auto 1fr;
-  gap: 10px;
-  border-radius: 10px;
-  background: transparent;
-  box-shadow: none;
-}
+
 
 h2 { margin: 0 0 10px; font-size: 1rem; }
 
@@ -324,7 +316,7 @@ button.tab {
 
 .tab-row {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 8px;
 }
 
@@ -539,16 +531,48 @@ button.tab.active {
 }
 
 .chat-presets {
-  margin-top: 8px;
   display: flex;
-  gap: 8px;
   flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
 }
 
 .preset-pill {
-  border-radius: 999px;
-  padding: 6px 10px;
-  background: rgba(255, 255, 255, 0.08);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 12px;
+  border-radius: 20px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid #333;
+  color: #bbb;
+  font-size: 0.81rem;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  white-space: nowrap;
+}
+
+.preset-pill:hover {
+  background: rgba(124, 92, 252, 0.12);
+  border-color: #7c5cfc;
+  color: #e0d8ff;
+}
+
+.preset-pill:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.preset-pill-gen {
+  background: rgba(124, 92, 252, 0.15);
+  border-color: #5a3fc0;
+  color: #c8baff;
+}
+
+.preset-pill-gen:hover:not(:disabled) {
+  background: rgba(124, 92, 252, 0.25);
+  border-color: #7c5cfc;
+  color: #e8e0ff;
 }
 
 .bottom-volume {
@@ -719,4 +743,92 @@ button.tab.active {
   font-size: 13px;
   color: #ccc;
   font-style: italic;
+}
+
+/* === Chat History Panel === */
+.history-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+
+.history-header h2 {
+  margin: 0;
+}
+
+.history-list {
+  display: grid;
+  gap: 6px;
+  overflow: auto;
+  min-height: 0;
+}
+
+.history-item {
+  display: flex;
+  align-items: center;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid transparent;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  text-align: left;
+  width: 100%;
+}
+
+.history-item:hover {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: #3a3a3a;
+}
+
+.history-item.active {
+  background: rgba(124, 92, 252, 0.12);
+  border-color: #7c5cfc;
+}
+
+.history-item-content {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+
+.history-item-title {
+  font-size: 0.85rem;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: #d0d0d0;
+}
+
+.history-item-meta {
+  font-size: 0.72rem;
+  color: #777;
+}
+
+/* === Improved Sidebar Panel Layout === */
+.sidebar-panel {
+  min-height: 0;
+  max-height: clamp(520px, 72vh, 840px);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  border-radius: 10px;
+  background: transparent;
+  box-shadow: none;
+  overflow: hidden;
+}
+
+.sidebar-panel > .tab-panel {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  display: grid;
+  grid-template-rows: auto 1fr;
+}
+
+.sidebar-panel > .tab-panel > :last-child {
+  overflow: auto;
+  min-height: 0;
 }

@@ -91,6 +91,19 @@ export interface PlaylistTrackItem {
   imageUrl?: string | null
 }
 
+export interface ConversationSummary {
+  id: string
+  title: string
+  messageCount: number
+  startedAt: string | null
+}
+
+export interface ConversationMessage {
+  role: string
+  content: string
+  createdAt: string | null
+}
+
 const apiBase = (import.meta.env.VITE_API_BASE_URL as string | undefined) ?? ''
 
 class ApiError extends Error {
@@ -138,6 +151,14 @@ export const apiClient = {
       method: 'POST',
       body: JSON.stringify({ text }),
     })
+  },
+
+  async getConversations(): Promise<{ items: ConversationSummary[]; total: number }> {
+    return request<{ items: ConversationSummary[]; total: number }>('/api/v1/agent/conversations')
+  },
+
+  async getConversationMessages(sessionId: string): Promise<{ sessionId: string; messages: ConversationMessage[] }> {
+    return request<{ sessionId: string; messages: ConversationMessage[] }>(`/api/v1/agent/conversations/${sessionId}/messages`)
   },
 
   async getPlaybackState(): Promise<PlaybackState> {

@@ -112,7 +112,7 @@ class AgentCommandService:
         ]
         return any(re.search(pattern, normalized, re.IGNORECASE) for pattern in patterns)
 
-    def plan(self, text: str) -> AgentPlan:
+    def plan(self, text: str, context: list[dict] | None = None) -> AgentPlan:
         logger.info("Planning agent command for text=%r", text)
 
         if self._is_conversational_query(text):
@@ -128,7 +128,7 @@ class AgentCommandService:
 
         # Try GLM first, fallback to rule planner on rate limit or errors
         try:
-            planned = self._glm_planner.plan(text)
+            planned = self._glm_planner.plan(text, context=context)
             logger.info("GLM plan produced tools=%s final_text=%r", planned.tools, planned.final_text)
             return AgentPlan(tools=planned.tools, final_text=planned.final_text)
         except Exception as exc:
@@ -194,7 +194,14 @@ class AgentCommandService:
         chat_repo: ChatHistoryRepository,
         recommendation_repo: RecommendationRepository,
     ) -> tuple[str, list[dict[str, Any]], dict[str, Any] | None]:
-        plan = self.plan(text)
+        # Load recent history as context for the planner
+        history = chat_repo.list_by_session_id(session_id)
+        context_messages = [
+            {"role": m.role, "content": m.content}
+            for m in history[-10:]  # last 10 messages for context
+        ]
+
+        plan = self.plan(text, context=context_messages)
         self.ensure_tools_allowed(plan.tools)
         logger.info("Executing agent plan tools=%s final_text=%r", plan.tools, plan.final_text)
 
