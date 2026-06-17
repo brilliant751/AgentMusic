@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime
+import json
 from typing import Protocol
 
 from sqlalchemy import select
@@ -17,12 +18,17 @@ class UserPreferenceRecord:
     seed_artists_json: str
     seed_genres_json: str
     mood: str | None
+    negative_preferences_json: str = "[]"
 
 
 class UserPreferenceRepository(Protocol):
     def upsert(self, record: UserPreferenceRecord) -> UserPreferenceRecord: ...
 
     def get_by_user_id(self, user_id: str) -> UserPreferenceRecord | None: ...
+
+    def upsert_user_memory(self, user_id: str, payload: dict) -> None: ...
+
+    def get_user_memory(self, user_id: str) -> dict: ...
 
 
 class SQLiteUserPreferenceRepository(UserPreferenceRepository):
@@ -68,6 +74,61 @@ class SQLiteUserPreferenceRepository(UserPreferenceRepository):
             return None
         return self._to_record(model)
 
+    def upsert_user_memory(self, user_id: str, payload: dict) -> None:
+        existing = self.get_by_user_id(user_id)
+        seed_artists = payload.get("seed_artists", [])
+        seed_genres = payload.get("seed_genres", payload.get("languages", []))
+        mood = payload.get("mood")
+
+        if not isinstance(seed_artists, list):
+            seed_artists = []
+        if not isinstance(seed_genres, list):
+            seed_genres = []
+        if mood is not None and not isinstance(mood, str):
+            mood = None
+
+        if existing is not None:
+            if not payload.get("seed_artists") and payload.get("artists") and isinstance(payload["artists"], list):
+                seed_artists = payload["artists"]
+            if not payload.get("seed_genres") and not payload.get("languages"):
+                seed_genres = json.loads(existing.seed_genres_json)
+            if not payload.get("seed_artists") and not payload.get("artists"):
+                seed_artists = json.loads(existing.seed_artists_json)
+            if mood is None:
+                mood = existing.mood
+
+        record = UserPreferenceRecord(
+            user_id=user_id,
+            seed_artists_json=json.dumps(seed_artists, ensure_ascii=False),
+            seed_genres_json=json.dumps(seed_genres, ensure_ascii=False),
+            mood=mood,
+        )
+        self.upsert(record)
+
+    def get_user_memory(self, user_id: str) -> dict:
+        existing = self.get_by_user_id(user_id)
+        if existing is None:
+            return {}
+        try:
+            seed_artists = json.loads(existing.seed_artists_json)
+        except json.JSONDecodeError:
+            seed_artists = []
+        try:
+            seed_genres = json.loads(existing.seed_genres_json)
+        except json.JSONDecodeError:
+            seed_genres = []
+
+        if not isinstance(seed_artists, list):
+            seed_artists = []
+        if not isinstance(seed_genres, list):
+            seed_genres = []
+
+        return {
+            "seed_artists": seed_artists,
+            "seed_genres": seed_genres,
+            "mood": existing.mood,
+        }
+
     @staticmethod
     def _to_record(model: UserPreferenceModel) -> UserPreferenceRecord:
         return UserPreferenceRecord(
@@ -75,4 +136,5 @@ class SQLiteUserPreferenceRepository(UserPreferenceRepository):
             seed_artists_json=model.seed_artists_json,
             seed_genres_json=model.seed_genres_json,
             mood=model.mood,
+            negative_preferences_json=model.negative_preferences_json,
         )

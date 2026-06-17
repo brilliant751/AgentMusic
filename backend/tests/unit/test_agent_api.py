@@ -108,6 +108,15 @@ def test_agent_recommendation_persistence(monkeypatch, tmp_path, client) -> None
     init_db(database_url)
     monkeypatch.setenv("DATABASE_URL", database_url)
 
+    monkeypatch.setattr(
+        "app.modules.agent.service.recommendation_service.generate",
+        lambda **_: {
+            "title": "recs",
+            "prompt": "给我推荐点歌",
+            "tracks": [{"id": "1", "name": "A", "artist": "B", "uri": "spotify:track:1"}],
+        },
+    )
+
     session_id = _seed_session(database_url)
     client.cookies.set("agentmusic_session", session_id)
 
@@ -117,12 +126,51 @@ def test_agent_recommendation_persistence(monkeypatch, tmp_path, client) -> None
     session_factory = create_session_factory(database_url)
     with session_factory() as db:
         chats = SQLiteChatHistoryRepository(db).list_by_session_id(session_id)
-        recs = SQLiteRecommendationRepository(db).list_by_session_id(session_id)
+        recs = SQLiteRecommendationRepository(db).list_by_user_id("user-agent")
 
     assert len(chats) == 2
     assert chats[0].role == "user"
     assert chats[1].role == "assistant"
     assert len(recs) == 1
+    assert recs[0].user_id == "user-agent"
+
+
+def test_agent_auto_persists_recommendations_when_plan_has_no_save_step(monkeypatch, tmp_path, client) -> None:
+    from app.modules.agent.service import AgentPlan
+
+    db_path = tmp_path / "agent_auto_persist_recommendation.db"
+    database_url = f"sqlite:///{db_path}"
+    init_db(database_url)
+    monkeypatch.setenv("DATABASE_URL", database_url)
+
+    monkeypatch.setattr(
+        "app.modules.agent.service.recommendation_service.generate",
+        lambda **_: {
+            "title": "auto-recs",
+            "prompt": "我想听轻快一点的",
+            "tracks": [{"id": "1", "name": "A", "artist": "B", "uri": "spotify:track:1"}],
+        },
+    )
+    monkeypatch.setattr(
+        "app.modules.agent.service.agent_command_service.plan",
+        lambda _text: AgentPlan(
+            tools=["generate_recommendations"],
+            final_text="已为您生成一些轻快欢快的音乐推荐。",
+        ),
+    )
+
+    session_id = _seed_session(database_url)
+    client.cookies.set("agentmusic_session", session_id)
+
+    response = client.post("/api/v1/agent/command", json={"text": "我想听轻快一点的"})
+    assert response.status_code == 200
+
+    session_factory = create_session_factory(database_url)
+    with session_factory() as db:
+        recs = SQLiteRecommendationRepository(db).list_by_user_id("user-agent")
+
+    assert len(recs) == 1
+    assert recs[0].user_id == "user-agent"
 
 
 def test_agent_command_publishes_step_and_final_events(monkeypatch, tmp_path, client) -> None:
@@ -130,6 +178,15 @@ def test_agent_command_publishes_step_and_final_events(monkeypatch, tmp_path, cl
     database_url = f"sqlite:///{db_path}"
     init_db(database_url)
     monkeypatch.setenv("DATABASE_URL", database_url)
+
+    monkeypatch.setattr(
+        "app.modules.agent.service.recommendation_service.generate",
+        lambda **_: {
+            "title": "recs",
+            "prompt": "推荐一些通勤歌曲",
+            "tracks": [{"id": "1", "name": "A", "artist": "B", "uri": "spotify:track:1"}],
+        },
+    )
 
     published: list[tuple[str, str]] = []
 
@@ -147,3 +204,146 @@ def test_agent_command_publishes_step_and_final_events(monkeypatch, tmp_path, cl
     assert published
     assert ("playback", "agent.step") in published
     assert ("playback", "agent.final") in published
+
+
+def test_agent_playlist_command_calls_playlist_tool(monkeypatch, tmp_path, client) -> None:
+    db_path = tmp_path / "agent_playlist.db"
+    database_url = f"sqlite:///{db_path}"
+    init_db(database_url)
+    monkeypatch.setenv("DATABASE_URL", database_url)
+
+    monkeypatch.setattr(
+        "app.modules.agent.service.music_service.get_playlists",
+        lambda user_id, limit=20, offset=0: {
+            "items": [{"id": "p1", "name": "My Playlist", "uri": "spotify:playlist:p1"}],
+            "limit": limit,
+            "offset": offset,
+            "total": 1,
+        },
+    )
+
+    published: list[tuple[str, str, str | None]] = []
+
+    async def _fake_publish(channel: str, event: dict) -> int:
+        tool = event.get("payload", {}).get("tool")
+        published.append((channel, event["type"], tool))
+        return 1
+
+    monkeypatch.setattr("app.api.v1.agent.realtime_manager.publish", _fake_publish)
+
+    session_id = _seed_session(database_url)
+    client.cookies.set("agentmusic_session", session_id)
+
+    response = client.post("/api/v1/agent/command", json={"text": "获取我的歌单"})
+
+    assert response.status_code == 200
+    assert ("playback", "agent.step", "get_user_playlists") in published
+
+
+def test_agent_play_specific_track_uses_search_and_play_tool(monkeypatch, tmp_path, client) -> None:
+    db_path = tmp_path / "agent_play_track.db"
+    database_url = f"sqlite:///{db_path}"
+    init_db(database_url)
+    monkeypatch.setenv("DATABASE_URL", database_url)
+
+    monkeypatch.setattr("app.modules.agent.service.get_valid_access_token", lambda *_: "mock-token")
+    monkeypatch.setattr(
+        "app.modules.agent.service.spotify_client.search_track",
+        lambda *_args, **_kwargs: {
+            "tracks": {
+                "items": [
+                    {
+                        "id": "track-1",
+                        "uri": "spotify:track:track-1",
+                        "name": "蓝雨",
+                        "artists": [{"name": "歌手A"}],
+                    }
+                ]
+            }
+        },
+    )
+    monkeypatch.setattr(
+        "app.modules.agent.service.music_service.control_playback",
+        lambda action, params, user_id: {
+            "ok": True,
+            "playback": {
+                "isPlaying": True,
+                "progressMs": 0,
+                "durationMs": 180000,
+                "volumePercent": 50,
+                "repeatMode": "off",
+                "shuffle": False,
+                "currentTrack": {"id": "track-1", "uri": params["uris"][0], "name": "蓝雨", "artists": ["歌手A"]},
+            },
+        }
+        if action == "play"
+        else {"ok": False},
+    )
+
+    published: list[tuple[str, str, str | None]] = []
+
+    async def _fake_publish(channel: str, event: dict) -> int:
+        tool = event.get("payload", {}).get("tool")
+        published.append((channel, event["type"], tool))
+        return 1
+
+    monkeypatch.setattr("app.api.v1.agent.realtime_manager.publish", _fake_publish)
+
+    session_id = _seed_session(database_url)
+    client.cookies.set("agentmusic_session", session_id)
+
+    response = client.post("/api/v1/agent/command", json={"text": "播放 蓝雨"})
+
+    assert response.status_code == 200
+    assert ("playback", "agent.step", "search_and_play_track") in published
+
+
+def test_agent_companion_response_has_actions(monkeypatch, tmp_path, client) -> None:
+    db_path = tmp_path / "agent_companion.db"
+    database_url = f"sqlite:///{db_path}"
+    init_db(database_url)
+    monkeypatch.setenv("DATABASE_URL", database_url)
+
+    monkeypatch.setattr(
+        "app.modules.agent.service.recommendation_service.generate",
+        lambda **_: {
+            "title": "companion-recs",
+            "prompt": "今天想被音乐陪一下",
+            "tracks": [{"id": "1", "name": "Song A", "artist": "Artist A", "uri": "spotify:track:1"}],
+        },
+    )
+
+    session_id = _seed_session(database_url)
+    client.cookies.set("agentmusic_session", session_id)
+
+    response = client.post("/api/v1/agent/command", json={"text": "今天想被音乐陪一下", "mode": "companion"})
+
+    assert response.status_code == 200
+    body = response.json()
+    assert "empathy" in body
+    assert "reason" in body
+    assert "actions" in body
+    assert {"empathy", "reason", "actions"}.issubset(body.keys())
+    assert len(body["actions"]) > 0
+    assert [action["label"] for action in body["actions"][:2]] == ["立即播放", "再轻一点"]
+    assert body["actions"][0]["type"] == "play_track"
+    assert body["actions"][0]["payload"]["track_id"] == "1"
+    assert body["actions"][1]["type"] == "refine"
+
+
+def test_agent_non_companion_response_shape_unchanged(monkeypatch, tmp_path, client) -> None:
+    db_path = tmp_path / "agent_non_companion_shape.db"
+    database_url = f"sqlite:///{db_path}"
+    init_db(database_url)
+    monkeypatch.setenv("DATABASE_URL", database_url)
+
+    session_id = _seed_session(database_url)
+    client.cookies.set("agentmusic_session", session_id)
+
+    response = client.post("/api/v1/agent/command", json={"text": "你能做什么"})
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["status"] == "accepted"
+    assert body["conversationId"] == session_id
+    assert isinstance(body["finalText"], str)

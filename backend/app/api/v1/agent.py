@@ -1,57 +1,58 @@
 from __future__ import annotations
 
-import os
+from typing import Any
 
 from fastapi import APIRouter, Request
 from pydantic import BaseModel, Field
 
-from app.core.errors import AppError
-from app.db.session import create_session_factory
+from fastapi import Depends
+from sqlalchemy.orm import Session
+
+from app.db.dependencies import get_db
 from app.modules.agent import agent_command_service
 from app.modules.realtime.manager import realtime_manager
 from app.repositories.chat_history_repository import SQLiteChatHistoryRepository
 from app.repositories.recommendation_repository import SQLiteRecommendationRepository
-from app.repositories.session_repository import SQLiteSessionRepository
+
+from ._session import require_session
 
 router = APIRouter(prefix="/agent", tags=["agent"])
 
 
 class AgentCommandRequest(BaseModel):
     text: str = Field(min_length=1, max_length=2000)
-
-
-def _require_session_id(request: Request) -> str:
-    cookie_name = os.getenv("SESSION_COOKIE_NAME", "agentmusic_session")
-    session_id = request.cookies.get(cookie_name)
-    if not session_id:
-        raise AppError(code="UNAUTHORIZED_SESSION", message="Session is not authorized", status_code=401)
-
-    session_factory = create_session_factory(os.getenv("DATABASE_URL", "sqlite:///./agentmusic.db"))
-    with session_factory() as db:
-        session_record = SQLiteSessionRepository(db).get_by_id(session_id)
-
-    if session_record is None:
-        raise AppError(code="UNAUTHORIZED_SESSION", message="Session is not authorized", status_code=401)
-    return session_id
+    mode: str = Field(default="default")
 
 
 @router.post("/command")
-async def command(payload: AgentCommandRequest, request: Request) -> dict[str, str]:
-    session_id = _require_session_id(request)
-    session_factory = create_session_factory(os.getenv("DATABASE_URL", "sqlite:///./agentmusic.db"))
-    with session_factory() as db:
-        _, events = agent_command_service.execute(
-            session_id=session_id,
+async def command(payload: AgentCommandRequest, request: Request, db: Session = Depends(get_db)) -> dict[str, Any]:
+    session = require_session(request)
+    if payload.mode == "companion":
+        companion_response = agent_command_service.build_companion_response(
+            user_id=session.user_id,
             text=payload.text,
-            chat_repo=SQLiteChatHistoryRepository(db),
-            recommendation_repo=SQLiteRecommendationRepository(db),
         )
+        return companion_response
+
+    final_text, events, recommendation_payload = agent_command_service.execute(
+        session_id=session.id,
+        user_id=session.user_id,
+        text=payload.text,
+        chat_repo=SQLiteChatHistoryRepository(db),
+        recommendation_repo=SQLiteRecommendationRepository(db),
+    )
 
     for event in events:
         await realtime_manager.publish("playback", event)
 
-    return {
+    response: dict[str, Any] = {
         "requestId": request.state.request_id,
-        "conversationId": session_id,
+        "conversationId": session.id,
         "status": "accepted",
+        "finalText": final_text,
     }
+    if isinstance(recommendation_payload, dict):
+        tracks = recommendation_payload.get("tracks")
+        if isinstance(tracks, list):
+            response["recommendations"] = tracks
+    return response

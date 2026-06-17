@@ -15,6 +15,7 @@ from app.db.models import RecommendationSetModel
 class RecommendationSetRecord:
     id: int | None
     session_id: str
+    user_id: str | None
     recommendations_json: str
     created_at: datetime
 
@@ -22,9 +23,9 @@ class RecommendationSetRecord:
 class RecommendationRepository(Protocol):
     def add(self, record: RecommendationSetRecord) -> RecommendationSetRecord: ...
 
-    def list_by_session_id(self, session_id: str) -> list[RecommendationSetRecord]: ...
+    def list_by_user_id(self, user_id: str) -> list[RecommendationSetRecord]: ...
 
-    def get_by_id_and_session_id(self, recommendation_id: int, session_id: str) -> RecommendationSetRecord | None: ...
+    def get_by_id_and_user_id(self, recommendation_id: int, user_id: str) -> RecommendationSetRecord | None: ...
 
 
 class SQLiteRecommendationRepository(RecommendationRepository):
@@ -34,6 +35,7 @@ class SQLiteRecommendationRepository(RecommendationRepository):
     def add(self, record: RecommendationSetRecord) -> RecommendationSetRecord:
         model = RecommendationSetModel(
             session_id=record.session_id,
+            user_id=record.user_id,
             recommendations_json=record.recommendations_json,
             created_at=record.created_at,
         )
@@ -45,18 +47,18 @@ class SQLiteRecommendationRepository(RecommendationRepository):
             raise
         return self._to_record(model)
 
-    def list_by_session_id(self, session_id: str) -> list[RecommendationSetRecord]:
+    def list_by_user_id(self, user_id: str) -> list[RecommendationSetRecord]:
         stmt = (
             select(RecommendationSetModel)
-            .where(RecommendationSetModel.session_id == session_id)
-            .order_by(RecommendationSetModel.created_at.asc(), RecommendationSetModel.id.asc())
+            .where(RecommendationSetModel.user_id == user_id)
+            .order_by(RecommendationSetModel.created_at.desc(), RecommendationSetModel.id.desc())
         )
         return [self._to_record(m) for m in self._db.execute(stmt).scalars().all()]
 
-    def get_by_id_and_session_id(self, recommendation_id: int, session_id: str) -> RecommendationSetRecord | None:
+    def get_by_id_and_user_id(self, recommendation_id: int, user_id: str) -> RecommendationSetRecord | None:
         stmt = select(RecommendationSetModel).where(
             RecommendationSetModel.id == recommendation_id,
-            RecommendationSetModel.session_id == session_id,
+            RecommendationSetModel.user_id == user_id,
         )
         model = self._db.execute(stmt).scalar_one_or_none()
         if model is None:
@@ -68,6 +70,7 @@ class SQLiteRecommendationRepository(RecommendationRepository):
         return RecommendationSetRecord(
             id=model.id,
             session_id=model.session_id,
+            user_id=model.user_id,
             recommendations_json=model.recommendations_json,
             created_at=model.created_at,
         )

@@ -1,0 +1,463 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AgentMusic — 功能设计脑暴</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+    background: #0b0b0e;
+    color: #eaeaea;
+    padding: 32px;
+  }
+  h1 { font-size: 28px; margin-bottom: 8px; }
+  .subtitle { color: #888; margin-bottom: 32px; font-size: 15px; }
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(400px, 1fr));
+    gap: 24px;
+    margin-bottom: 32px;
+  }
+  .card {
+    background: #16161a;
+    border: 1px solid #2a2a30;
+    border-radius: 16px;
+    padding: 24px;
+    transition: border-color 0.2s;
+  }
+  .card:hover { border-color: #7c5cfc; }
+  .card .tag {
+    display: inline-block;
+    font-size: 11px;
+    font-weight: 600;
+    padding: 3px 10px;
+    border-radius: 20px;
+    margin-bottom: 12px;
+  }
+  .tag-effort-s { background: #1a3a2a; color: #4ade80; }
+  .tag-effort-m { background: #2a2a1a; color: #facc15; }
+  .tag-effort-l { background: #3a1a1a; color: #f87171; }
+  
+  .card h2 { font-size: 18px; margin-bottom: 8px; }
+  .card p { color: #aaa; font-size: 13.5px; line-height: 1.6; margin-bottom: 16px; }
+  
+  /* Mockup UI blocks */
+  .mockup {
+    background: #1e1e24;
+    border-radius: 12px;
+    padding: 16px;
+    margin-top: 12px;
+    font-size: 13px;
+    line-height: 1.5;
+  }
+  .mockup-title {
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    color: #666;
+    margin-bottom: 10px;
+  }
+  .mockup-row {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    margin-bottom: 8px;
+  }
+  .mockup-row:last-child { margin-bottom: 0; }
+  .badge {
+    background: #2a2a30;
+    padding: 4px 10px;
+    border-radius: 6px;
+    font-size: 12px;
+  }
+  .badge.active { background: #7c5cfc; color: #fff; }
+  .badge.green { background: #1a3a2a; color: #4ade80; }
+  .badge.blue { background: #1a2a4a; color: #60a5fa; }
+  .badge.amber { background: #3a2a1a; color: #facc15; }
+  
+  .chat-msg {
+    background: #25252b;
+    border-radius: 10px;
+    padding: 10px 14px;
+    margin-bottom: 8px;
+    max-width: 85%;
+  }
+  .chat-msg.user { background: #2a1a4a; margin-left: auto; }
+  .chat-msg .name { font-size: 11px; color: #7c5cfc; margin-bottom: 4px; }
+  .chat-msg.user .name { color: #888; text-align: right; }
+
+  .persona-row {
+    display: flex;
+    gap: 10px;
+    flex-wrap: wrap;
+    margin: 8px 0;
+  }
+  .persona-tag {
+    background: linear-gradient(135deg, #2a1a4a, #1a2a4a);
+    border: 1px solid #3a2a5a;
+    padding: 6px 14px;
+    border-radius: 20px;
+    font-size: 12px;
+  }
+  .persona-bar {
+    height: 6px;
+    border-radius: 3px;
+    background: #2a2a30;
+    margin: 6px 0;
+    overflow: hidden;
+  }
+  .persona-bar .fill {
+    height: 100%;
+    border-radius: 3px;
+    background: linear-gradient(90deg, #7c5cfc, #60a5fa);
+  }
+
+  .scene-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 8px;
+  }
+  .scene-btn {
+    background: #1e1e24;
+    border: 1px solid #2a2a30;
+    border-radius: 10px;
+    padding: 10px 8px;
+    text-align: center;
+    font-size: 12px;
+    cursor: default;
+    transition: all 0.15s;
+  }
+  .scene-btn .icon { font-size: 20px; margin-bottom: 4px; }
+  .scene-btn.active {
+    border-color: #7c5cfc;
+    background: #2a1a4a;
+  }
+
+  .review-card {
+    background: linear-gradient(135deg, #1a1a24, #161620);
+    border: 1px solid #2a2a30;
+    border-radius: 12px;
+    padding: 14px;
+    display: flex;
+    gap: 12px;
+    align-items: center;
+  }
+  .review-card .graph {
+    width: 60px;
+    height: 40px;
+    display: flex;
+    align-items: flex-end;
+    gap: 3px;
+  }
+  .review-card .graph .bar {
+    width: 8px;
+    background: #7c5cfc;
+    border-radius: 2px 2px 0 0;
+  }
+  .voice-wave {
+    display: flex;
+    align-items: center;
+    gap: 3px;
+    height: 30px;
+  }
+  .voice-wave .bar {
+    width: 3px;
+    background: #60a5fa;
+    border-radius: 2px;
+    animation: wave 0.8s ease-in-out infinite;
+  }
+  .voice-wave .bar:nth-child(2) { animation-delay: 0.1s; height: 24px; }
+  .voice-wave .bar:nth-child(3) { animation-delay: 0.2s; height: 16px; }
+  .voice-wave .bar:nth-child(4) { animation-delay: 0.3s; height: 28px; }
+  .voice-wave .bar:nth-child(5) { animation-delay: 0.4s; height: 12px; }
+  @keyframes wave {
+    0%, 100% { height: 8px; }
+    50% { height: 28px; }
+  }
+  .provider-select {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .provider-chip {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 12px;
+    border-radius: 8px;
+    border: 1px solid #2a2a30;
+    font-size: 12px;
+    cursor: default;
+  }
+  .provider-chip.selected { border-color: #7c5cfc; background: #2a1a4a; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; }
+  .dot.green { background: #4ade80; }
+  .dot.blue { background: #60a5fa; }
+  .dot.amber { background: #facc15; }
+  .dot.red { background: #f87171; }
+
+  hr { border: none; border-top: 1px solid #2a2a30; margin: 24px 0; }
+  .legend { display: flex; gap: 16px; font-size: 12px; color: #666; margin-top: 16px; }
+  .legend span { display: flex; align-items: center; gap: 6px; }
+</style>
+</head>
+<body>
+
+<h1>🎵 AgentMusic — 功能设计参考</h1>
+<p class="subtitle">5 个新功能的视觉化 mockup 与交互示意 &nbsp;|&nbsp; 投入标注：<span style="color:#4ade80;">● 小</span> <span style="color:#facc15;">● 中</span> <span style="color:#f87171;">● 大</span></p>
+
+<div class="grid">
+
+  <!-- Feature 1: 语音对话升级 -->
+  <div class="card">
+    <span class="tag tag-effort-l">工作量 ● 大</span>
+    <h2>🎙️ 全双工语音对话</h2>
+    <p>从单向听写升级为双向语音——AI 用自然语音回复、支持随时打断、说话时可识别情绪。</p>
+    
+    <div class="mockup">
+      <div class="mockup-title">交互效果</div>
+      <div class="chat-msg user">
+        <div class="name">你</div>
+        今天有点累，想听点温柔的
+      </div>
+      <div class="chat-msg" style="border-left: 3px solid #60a5fa;">
+        <div class="name" style="color:#60a5fa;">🔊 AgentMusic 正在说话...</div>
+        <div class="voice-wave"><div class="bar"></div><div class="bar"></div><div class="bar"></div><div class="bar"></div><div class="bar"></div></div>
+        <div style="font-size:12px;color:#888;margin-top:4px;">"听起来你今天能量偏低，我找了些舒缓的 acoustic 给你..."</div>
+      </div>
+      <div class="mockup-row" style="margin-top:10px;color:#888;font-size:12px;">
+        <span>🔴 录音中 · 点击可打断</span>
+        <span style="margin-left:auto;">⚡ 延时 ~800ms</span>
+      </div>
+      <div style="margin-top:10px;font-size:12px;color:#666;border-top:1px solid #2a2a30;padding-top:10px;">
+        <strong style="color:#aaa;">技术栈建议：</strong> OpenAI TTS / Edge TTS 语音合成 + WebSocket 流式传输
+      </div>
+    </div>
+  </div>
+
+  <!-- Feature 2: 多 LLM 支持 -->
+  <div class="card">
+    <span class="tag tag-effort-s">工作量 ● 小</span>
+    <h2>🧠 多 LLM 提供商切换</h2>
+    <p>不止 GLM——用户可选 Claude / GPT / 本地 Ollama，适应不同场景与成本需求。</p>
+    
+    <div class="mockup">
+      <div class="mockup-title">模型选择面板</div>
+      <div class="provider-select">
+        <div class="provider-chip selected"><span class="dot green"></span> GLM-4.7 Flash</div>
+        <div class="provider-chip"><span class="dot blue"></span> Claude Sonnet</div>
+        <div class="provider-chip"><span class="dot amber"></span> GPT-4o Mini</div>
+        <div class="provider-chip"><span class="dot red"></span> Ollama (本地)</div>
+      </div>
+      <div style="margin-top:10px;display:grid;grid-template-columns:1fr 1fr;gap:8px;font-size:12px;">
+        <div class="mockup-row" style="border:1px solid #2a2a30;border-radius:8px;padding:8px;">
+          <strong>共情质量</strong><br>
+          <span style="color:#4ade81;">GLM ★★★★</span><br>
+          <span style="color:#60a5fa;">Claude ★★★★★</span>
+        </div>
+        <div class="mockup-row" style="border:1px solid #2a2a30;border-radius:8px;padding:8px;">
+          <strong>响应速度</strong><br>
+          <span style="color:#4ade81;">GLM ~1.2s</span><br>
+          <span style="color:#facc15;">GPT-4o Mini ~0.8s</span>
+        </div>
+      </div>
+      <div style="margin-top:10px;font-size:12px;color:#666;border-top:1px solid #2a2a30;padding-top:10px;">
+        <strong style="color:#aaa;">建议：</strong> 默认 GLM（免费/快速），付费用户可选 GPT/Claude
+      </div>
+    </div>
+  </div>
+
+  <!-- Feature 3: 音乐人格画像 -->
+  <div class="card">
+    <span class="tag tag-effort-m">工作量 ● 中</span>
+    <h2>🎭 音乐人格画像</h2>
+    <p>可视化展示系统眼中的你——语种偏好、能量曲线、负向偏好，支持查看与编辑。</p>
+    
+    <div class="mockup">
+      <div class="mockup-title">我的音乐人格</div>
+      <div class="persona-row">
+        <span class="persona-tag">🎧 华语 68%</span>
+        <span class="persona-tag">🌍 英语 25%</span>
+        <span class="persona-tag">🎹 日语 7%</span>
+      </div>
+      <div style="font-size:12px;color:#888;margin:6px 0;">能量偏好</div>
+      <div><span style="font-size:12px;">轻柔</span><div class="persona-bar"><div class="fill" style="width:70%;"></div></div></div>
+      <div><span style="font-size:12px;">律动</span><div class="persona-bar"><div class="fill" style="width:40%;"></div></div></div>
+      <div><span style="font-size:12px;">激昂</span><div class="persona-bar"><div class="fill" style="width:25%;"></div></div></div>
+      <div style="margin-top:10px;font-size:12px;color:#666;border-top:1px solid #2a2a30;padding-top:10px;">
+        <strong style="color:#f87171;">⛔ 不喜欢：</strong> 重金属 · 死亡说唱 · 过于嘈杂的电音 &nbsp; <span style="color:#7c5cfc;">[编辑]</span>
+      </div>
+      <div style="margin-top:8px;background:#2a2a30;border-radius:8px;padding:8px;font-size:12px;color:#888;">
+        🧠 本周最常出现的情绪：<span style="color:#eaeaea;">放松</span> → <span style="color:#eaeaea;">专注</span> → <span style="color:#eaeaea;">略带焦虑</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Feature 4: 场景一键切换 -->
+  <div class="card">
+    <span class="tag tag-effort-s">工作量 ● 小</span>
+    <h2>🌙 "此刻氛围"一键场景</h2>
+    <p>预设 6 个场景按钮——不用打字，点一下 AI 就懂你当前的状态。</p>
+    
+    <div class="mockup">
+      <div class="mockup-title">此刻你想...?</div>
+      <div class="scene-grid">
+        <div class="scene-btn active">
+          <div class="icon">🧘</div>
+          专注
+        </div>
+        <div class="scene-btn">
+          <div class="icon">🏃</div>
+          运动
+        </div>
+        <div class="scene-btn">
+          <div class="icon">😴</div>
+          睡前
+        </div>
+        <div class="scene-btn">
+          <div class="icon">🚇</div>
+          通勤
+        </div>
+        <div class="scene-btn">
+          <div class="icon">🌧️</div>
+          雨天
+        </div>
+        <div class="scene-btn">
+          <div class="icon">💜</div>
+          疗愈
+        </div>
+      </div>
+      <div style="margin-top:10px;background:#25252b;border-radius:10px;padding:10px;">
+        <div style="font-size:11px;color:#7c5cfc;">专注模式 · 已播放 23 分钟</div>
+        <div style="font-size:13px;margin-top:4px;">🎵 Lofi Girl Radio · 雨声白噪音混合</div>
+        <div style="font-size:12px;color:#888;">AI 正在播放低 BPM 纯音乐 + 环境音</div>
+      </div>
+      <div style="margin-top:10px;font-size:12px;color:#666;border-top:1px solid #2a2a30;padding-top:10px;">
+        <strong style="color:#aaa;">实现方式：</strong> 每个场景 = 预设 prompt 模版 + 能量/语种/风格参数
+      </div>
+    </div>
+  </div>
+
+  <!-- Feature 5: 音乐周报 -->
+  <div class="card">
+    <span class="tag tag-effort-m">工作量 ● 中</span>
+    <h2>📊 音乐情绪回顾</h2>
+    <p>周/日维度自动生成"音乐情绪轨迹"卡片——你这一周的音乐心情曲线。</p>
+    
+    <div class="mockup">
+      <div class="mockup-title">本周回顾 · 5月18日 - 24日</div>
+      <div class="review-card">
+        <div class="graph">
+          <div class="bar" style="height:20px;"></div>
+          <div class="bar" style="height:35px;"></div>
+          <div class="bar" style="height:25px;"></div>
+          <div class="bar" style="height:40px;"></div>
+          <div class="bar" style="height:30px;"></div>
+          <div class="bar" style="height:15px;"></div>
+          <div class="bar" style="height:28px;"></div>
+        </div>
+        <div>
+          <div style="font-size:13px;font-weight:600;">能量曲线 · 前高后低</div>
+          <div style="font-size:12px;color:#888;">周二最高（运动日）→ 周五最低</div>
+        </div>
+      </div>
+      <div style="margin-top:10px;">
+        <div style="background:#1a1a24;border-radius:10px;padding:10px;border:1px solid #2a2a30;">
+          <div style="font-size:12px;color:#7c5cfc;margin-bottom:4px;">🎯 本周最懂你的推荐</div>
+          <div style="font-size:13px;">"周二你说 '压力大但不想太丧' → AI 推荐了 <strong>Post-Rock 精选</strong>" ✅ 你点了播放</div>
+          <div style="font-size:13px;margin-top:4px;">"周四深夜你听了 6 遍《起风了》"</div>
+        </div>
+        <div style="margin-top:8px;text-align:right;font-size:12px;color:#666;">
+          💬 AI 说：<span style="color:#eaeaea;">"这周你的听歌像个小山丘——周二最嗨，周五收成温柔乡。"</span>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<hr>
+
+<h2 style="font-size:20px;margin-bottom:16px;">🗺️ 功能关联架构图</h2>
+<div class="card" style="grid-column:1/-1;">
+  <div style="display:flex;gap:16px;flex-wrap:wrap;justify-content:center;text-align:center;">
+    <div style="background:#2a1a4a;border:1px solid #7c5cfc;border-radius:12px;padding:14px 18px;flex:1;min-width:140px;">
+      <div style="font-size:24px;margin-bottom:6px;">🎙️</div>
+      <strong>语音升级</strong>
+      <div style="font-size:11px;color:#888;">TTS + 打断</div>
+    </div>
+    <div style="display:flex;align-items:center;font-size:20px;color:#555;">→</div>
+    <div style="background:#1a1a24;border:1px solid #2a2a30;border-radius:12px;padding:14px 18px;flex:1;min-width:140px;">
+      <div style="font-size:24px;margin-bottom:6px;">🧠</div>
+      <strong>多 LLM</strong>
+      <div style="font-size:11px;color:#888;">灵活切换</div>
+    </div>
+    <div style="display:flex;align-items:center;font-size:20px;color:#555;">→</div>
+    <div style="background:#2a1a4a;border:1px solid #7c5cfc;border-radius:12px;padding:14px 18px;flex:1;min-width:140px;">
+      <div style="font-size:24px;margin-bottom:6px;">🎭</div>
+      <strong>人格画像</strong>
+      <div style="font-size:11px;color:#888;">记忆可视化</div>
+    </div>
+    <div style="display:flex;align-items:center;font-size:20px;color:#555;">↕</div>
+    <div style="background:#1a1a24;border:1px solid #2a2a30;border-radius:12px;padding:14px 18px;flex:1;min-width:140px;">
+      <div style="font-size:24px;margin-bottom:6px;">🌙</div>
+      <strong>场景按钮</strong>
+      <div style="font-size:11px;color:#888;">低摩擦入口</div>
+    </div>
+    <div style="display:flex;align-items:center;font-size:20px;color:#555;">→</div>
+    <div style="background:#1a1a24;border:1px solid #2a2a30;border-radius:12px;padding:14px 18px;flex:1;min-width:140px;">
+      <div style="font-size:24px;margin-bottom:6px;">📊</div>
+      <strong>周报回顾</strong>
+      <div style="font-size:11px;color:#888;">留存 hook</div>
+    </div>
+  </div>
+  <div class="legend">
+    <span>🔵 感知层 — 用户直接看到/听到的交互</span>
+    <span>🟣 能力层 — 后端核心逻辑</span>
+  </div>
+</div>
+
+<hr>
+
+<h2 style="font-size:20px;margin-bottom:16px;">📐 设计决策待确认</h2>
+
+<div style="background:#16161a;border:1px solid #2a2a30;border-radius:12px;padding:20px;">
+  <p style="color:#aaa;margin-bottom:16px;">以下问题需要在进入方案设计前确认：</p>
+  
+  <div style="margin-bottom:14px;">
+    <strong style="color:#eaeaea;">Q1 · 语音合成用云端还是本地？</strong><br>
+    <span style="color:#888;font-size:13px;">A) OpenAI TTS（质量高，有成本） | B) Edge TTS（免费，中文不错） | C) 本地 VITS（隐私好，质量一般）</span>
+  </div>
+
+  <div style="margin-bottom:14px;">
+    <strong style="color:#eaeaea;">Q2 · 多 LLM 切换是否需要计费接入？</strong><br>
+    <span style="color:#888;font-size:13px;">A) 用户自备 API Key | B) 后端统一管理按量计费 | C) 先只做自备 Key，后端代理</span>
+  </div>
+
+  <div style="margin-bottom:14px;">
+    <strong style="color:#eaeaea;">Q3 · 周报的生成策略？</strong><br>
+    <span style="color:#888;font-size:13px;">A) 每周一自动生成 | B) 用户手动触发 | C) 两者都有：自动生成+推送提醒</span>
+  </div>
+
+  <div style="margin-bottom:14px;">
+    <strong style="color:#eaeaea;">Q4 · 场景按钮是纯前端模版还是后端 API？</strong><br>
+    <span style="color:#888;font-size:13px;">A) 前端预设 prompt 直接发送 | B) 后端 API 封装场景参数，前端只传 scene_id</span>
+  </div>
+
+  <div style="margin-bottom:14px;">
+    <strong style="color:#eaeaea;">Q5 · 语音打断的实现方式？</strong><br>
+    <span style="color:#888;font-size:13px;">A) 说话即打断（检测到人声就停） | B) 按钮打断（点击"打断"图标） | C) A+B 可配置</span>
+  </div>
+
+  <div>
+    <strong style="color:#eaeaea;">Q6 · 这 5 个功能做一期还是分批上线？</strong><br>
+    <span style="color:#888;font-size:13px;">A) 分两期：一期做 2/4/5（场景按钮+人格画像+周报），二期做 1/3（语音+多LLM）</span><br>
+    <span style="color:#888;font-size:13px;">B) 全做一期，但语音只做基础版（播报不打断）</span>
+  </div>
+</div>
+
+<p style="text-align:center;color:#555;margin-top:24px;font-size:13px;">页面仅供参考 · 在对话中逐步确认设计决策 · 最终输出 spec 文档</p>
+
+</body>
+</html>
