@@ -251,12 +251,19 @@ class SpotifyClient:
             status = response.status_code if response.status_code in (401, 403, 404, 429) else 502
             spotify_error = detail.get("error") if isinstance(detail.get("error"), dict) else {}
             spotify_message = spotify_error.get("message") if isinstance(spotify_error.get("message"), str) else None
+            spotify_reason = spotify_error.get("reason") if isinstance(spotify_error.get("reason"), str) else None
             detail_text = response.text
             if detail:
                 try:
                     detail_text = json.dumps(detail, ensure_ascii=False)
                 except Exception:
                     detail_text = response.text
+            if spotify_reason == "NO_ACTIVE_DEVICE":
+                raise AppError(
+                    code="SPOTIFY_NO_ACTIVE_DEVICE",
+                    message="No active Spotify device found. Open Spotify on one of your devices and start playback, then try again.",
+                    status_code=409,
+                )
             raise AppError(
                 code="SPOTIFY_API_ERROR",
                 message=(
@@ -337,3 +344,22 @@ def get_valid_access_token(user_id: str) -> str:
             )
         )
         return persisted.access_token
+
+
+def require_token_scopes(user_id: str, required_scopes: list[str]) -> None:
+    database_url = os.getenv("DATABASE_URL", "sqlite:///./agentmusic.db")
+    session_factory = create_session_factory(database_url)
+    with session_factory() as db:
+        repo = SQLiteSpotifyTokenRepository(db)
+        token = repo.get_by_user_id(user_id)
+        if token is None:
+            raise AppError(code="SPOTIFY_TOKEN_NOT_FOUND", message="Spotify token not found for current user", status_code=401)
+
+        granted = set(scope for scope in (token.scope or "").split(" ") if scope)
+        missing = [scope for scope in required_scopes if scope and scope not in granted]
+        if missing:
+            raise AppError(
+                code="SPOTIFY_SCOPE_MISSING",
+                message=f"Required Spotify scopes missing: {', '.join(missing)}. Reconnect Spotify to grant the updated permissions.",
+                status_code=403,
+            )

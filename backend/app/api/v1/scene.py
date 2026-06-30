@@ -16,6 +16,16 @@ from app.repositories.mood_log_repository import MoodLogRecord, SQLiteMoodLogRep
 router = APIRouter(prefix="/scene", tags=["scene"])
 
 
+SCENE_MOOD_MAP: dict[str, tuple[str, int]] = {
+    "focus": ("focused", 6),
+    "workout": ("energized", 9),
+    "sleep": ("relaxed", 2),
+    "commute": ("energized", 6),
+    "rainy": ("relaxed", 3),
+    "healing": ("relaxed", 4),
+}
+
+
 class SceneActivateRequest(BaseModel):
     scene_id: str = Field(min_length=1, max_length=32, pattern=r"^[a-z_]+$")
     mode: str = Field(default="replace", pattern=r"^(replace|queue)$")
@@ -29,6 +39,7 @@ def activate(payload: SceneActivateRequest, request: Request, db: Session = Depe
         scene_id=payload.scene_id,
         mode=payload.mode,
     )
+    mood_label, energy_level = SCENE_MOOD_MAP.get(payload.scene_id, ("unknown", 5))
 
     # Record mood log
     repo = SQLiteMoodLogRepository(db)
@@ -36,8 +47,8 @@ def activate(payload: SceneActivateRequest, request: Request, db: Session = Depe
         id=None,
         user_id=session.user_id,
         session_id=session.id,
-        mood_label=None,
-        energy_level=None,
+        mood_label=mood_label,
+        energy_level=energy_level,
         scene_id=payload.scene_id,
         source="scene",
         created_at=datetime.utcnow(),

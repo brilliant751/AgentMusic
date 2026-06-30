@@ -48,6 +48,12 @@ function App() {
   const sendMessage = useChatStore((state) => state.sendMessage)
   const sendPresetMessage = useChatStore((state) => state.sendPresetMessage)
   const triggerChatAction = useChatStore((state) => state.triggerAction)
+  const conversations = useChatStore((state) => state.conversations)
+  const conversationsLoading = useChatStore((state) => state.conversationsLoading)
+  const currentConversationId = useChatStore((state) => state.currentConversationId)
+  const loadConversations = useChatStore((state) => state.loadConversations)
+  const switchConversation = useChatStore((state) => state.switchConversation)
+  const startNewConversation = useChatStore((state) => state.startNewConversation)
 
   const playbackCurrentTrack = usePlaybackStore((state) => state.currentTrack)
   const playbackIsPlaying = usePlaybackStore((state) => state.isPlaying)
@@ -100,7 +106,7 @@ function App() {
   const reviewLoadWeekly = useReviewStore((state) => state.loadWeekly)
 
   const [isDictating, setIsDictating] = useState(false)
-  const [sidebarTab, setSidebarTab] = useState<'playlists' | 'lyrics'>('playlists')
+  const [sidebarTab, setSidebarTab] = useState<'playlists' | 'lyrics' | 'history'>('playlists')
   const [showProfile, setShowProfile] = useState(false)
   const [showPlaylistTracksDrawer, setShowPlaylistTracksDrawer] = useState(false)
   const [trackViewportHeight, setTrackViewportHeight] = useState(420)
@@ -287,6 +293,7 @@ function App() {
           <div className="tab-row">
             <button type="button" className={sidebarTab === 'playlists' ? 'tab active' : 'tab'} onClick={() => setSidebarTab('playlists')}>Playlists</button>
             <button type="button" className={sidebarTab === 'lyrics' ? 'tab active' : 'tab'} onClick={() => setSidebarTab('lyrics')}>Lyrics</button>
+            <button type="button" className={sidebarTab === 'history' ? 'tab active' : 'tab'} onClick={() => { setSidebarTab('history'); void loadConversations() }}>History</button>
           </div>
 
           {sidebarTab === 'playlists' ? (
@@ -355,6 +362,43 @@ function App() {
                   </p>
                 ))}
               </div>
+            </section>
+          ) : null}
+
+          {sidebarTab === 'history' ? (
+            <section className="tab-panel">
+              <div className="history-header">
+                <h2>对话记录</h2>
+                <button
+                  type="button"
+                  className="secondary"
+                  onClick={() => { void startNewConversation() }}
+                  style={{ fontSize: 12, padding: '4px 10px' }}
+                >
+                  + 新对话
+                </button>
+              </div>
+              {conversationsLoading ? <p className="muted">加载中...</p> : null}
+              {!conversationsLoading && conversations.length === 0 ? (
+                <p className="muted">暂无对话记录。</p>
+              ) : null}
+              {!conversationsLoading && conversations.length > 0 ? (
+                <div className="history-list">
+                  {conversations.map((conv) => (
+                    <button
+                      key={conv.id}
+                      type="button"
+                      className={`history-item${currentConversationId === conv.id ? ' active' : ''}`}
+                      onClick={() => { void switchConversation(conv.id); setSidebarTab('playlists') }}
+                    >
+                      <div className="history-item-content">
+                        <span className="history-item-title">{conv.title}</span>
+                        <span className="history-item-meta">{conv.messageCount} 条消息</span>
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              ) : null}
             </section>
           ) : null}
 
@@ -510,7 +554,7 @@ function App() {
             {chatMessages.map((message) => (
               <div key={message.id} className={`chat-line ${message.role}`}>
                 <span className="chat-role">{message.role}</span>
-                <div className="chat-bubble">
+                <div className={`chat-bubble${message.type === 'error' ? ' chat-bubble-error' : ''}`}>
                   {message.role === 'assistant' && chatIsLoading && !message.content ? (
                     <span className="typing-dots" aria-label="Agent is typing">
                       <i />
@@ -571,6 +615,7 @@ function App() {
               value={chatPendingInput}
               onChange={(event) => setPendingInput(event.target.value)}
               placeholder="Ask for playback control, playlists, or recommendations"
+              onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void sendMessage() } }}
             />
             {speechSupported ? (
               <button
@@ -588,9 +633,16 @@ function App() {
               </button>
             ) : null}
             <button type="button" onClick={() => void sendMessage()}>Send</button>
+          </div>
+          <div className="chat-presets">
+            {CHAT_PRESET_PROMPTS.map((prompt) => (
+              <button key={prompt} type="button" className="preset-pill" onClick={() => void sendPresetMessage(prompt)}>
+                {prompt}
+              </button>
+            ))}
             <button
               type="button"
-              style={{ background: '#7c5cfc' }}
+              className="preset-pill preset-pill-gen"
               disabled={!chatPendingInput.trim() || chatIsLoading}
               onClick={async () => {
                 if (!chatPendingInput.trim()) return
@@ -602,15 +654,8 @@ function App() {
                 }
               }}
             >
-              生成歌单
+              🎧 生成歌单
             </button>
-          </div>
-          <div className="chat-presets">
-            {CHAT_PRESET_PROMPTS.map((prompt) => (
-              <button key={prompt} type="button" className="preset-pill" onClick={() => void sendPresetMessage(prompt)}>
-                {prompt}
-              </button>
-            ))}
           </div>
         </section>
       </main>

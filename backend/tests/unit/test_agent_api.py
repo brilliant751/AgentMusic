@@ -153,7 +153,7 @@ def test_agent_auto_persists_recommendations_when_plan_has_no_save_step(monkeypa
     )
     monkeypatch.setattr(
         "app.modules.agent.service.agent_command_service.plan",
-        lambda _text: AgentPlan(
+        lambda _text, context=None: AgentPlan(
             tools=["generate_recommendations"],
             final_text="已为您生成一些轻快欢快的音乐推荐。",
         ),
@@ -347,3 +347,28 @@ def test_agent_non_companion_response_shape_unchanged(monkeypatch, tmp_path, cli
     assert body["status"] == "accepted"
     assert body["conversationId"] == session_id
     assert isinstance(body["finalText"], str)
+
+
+def test_create_conversation_creates_new_session_and_sets_cookie(monkeypatch, tmp_path, client) -> None:
+    db_path = tmp_path / "agent_create_conversation.db"
+    database_url = f"sqlite:///{db_path}"
+    init_db(database_url)
+    monkeypatch.setenv("DATABASE_URL", database_url)
+
+    original_session_id = _seed_session(database_url, session_id="session-original")
+    client.cookies.set("agentmusic_session", original_session_id)
+
+    response = client.post("/api/v1/agent/conversations")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["conversationId"] != original_session_id
+    assert body["startedAt"]
+    assert response.cookies.get("agentmusic_session") == body["conversationId"]
+
+    session_factory = create_session_factory(database_url)
+    with session_factory() as db:
+        new_session = SQLiteSessionRepository(db).get_by_id(body["conversationId"])
+
+    assert new_session is not None
+    assert new_session.user_id == "user-agent"

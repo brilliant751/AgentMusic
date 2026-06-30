@@ -34,6 +34,11 @@ export interface AgentCommandResponse {
   recommendations?: RecommendationTrack[]
 }
 
+export interface CreateConversationResponse {
+  conversationId: string
+  startedAt: string | null
+}
+
 export interface AuthMeResponse {
   auth: { connected: boolean }
   user: { id: string }
@@ -91,15 +96,30 @@ export interface PlaylistTrackItem {
   imageUrl?: string | null
 }
 
+export interface ConversationSummary {
+  id: string
+  title: string
+  messageCount: number
+  startedAt: string | null
+}
+
+export interface ConversationMessage {
+  role: string
+  content: string
+  createdAt: string | null
+}
+
 const apiBase = (import.meta.env.VITE_API_BASE_URL as string | undefined) ?? ''
 
 class ApiError extends Error {
   status: number
+  code?: string
 
-  constructor(message: string, status: number) {
+  constructor(message: string, status: number, code?: string) {
     super(message)
     this.name = 'ApiError'
     this.status = status
+    this.code = code
   }
 }
 
@@ -116,9 +136,9 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   if (!response.ok) {
     const fallbackMessage = `Request failed: ${response.status}`
     const maybeJson = (await response.json().catch(() => null)) as
-      | { error?: { message?: string } }
+      | { error?: { code?: string; message?: string } }
       | null
-    throw new ApiError(maybeJson?.error?.message ?? fallbackMessage, response.status)
+    throw new ApiError(maybeJson?.error?.message ?? fallbackMessage, response.status, maybeJson?.error?.code)
   }
 
   return (await response.json()) as T
@@ -138,6 +158,20 @@ export const apiClient = {
       method: 'POST',
       body: JSON.stringify({ text }),
     })
+  },
+
+  async createConversation(): Promise<CreateConversationResponse> {
+    return request<CreateConversationResponse>('/api/v1/agent/conversations', {
+      method: 'POST',
+    })
+  },
+
+  async getConversations(): Promise<{ items: ConversationSummary[]; total: number }> {
+    return request<{ items: ConversationSummary[]; total: number }>('/api/v1/agent/conversations')
+  },
+
+  async getConversationMessages(sessionId: string): Promise<{ sessionId: string; messages: ConversationMessage[] }> {
+    return request<{ sessionId: string; messages: ConversationMessage[] }>(`/api/v1/agent/conversations/${sessionId}/messages`)
   },
 
   async getPlaybackState(): Promise<PlaybackState> {

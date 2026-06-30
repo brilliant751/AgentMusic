@@ -62,7 +62,7 @@ app.add_middleware(
 
 # Load centralized config once at startup.
 settings = get_settings()
-logger.info("Config loaded (DATABASE_URL + SPOTIFY_*/GLM_*/SESSION_* envs)")
+logger.info("Config loaded (DATABASE_URL + SPOTIFY_*/GLM_*/AGNES_*/SESSION_* envs)")
 init_session_factory(settings.database_url)
 
 engine = create_sqlite_engine(settings.database_url)

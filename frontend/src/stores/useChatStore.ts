@@ -1,6 +1,6 @@
 import { create } from 'zustand'
-import { apiClient } from '../api/client'
-import type { RecommendationTrack } from '../api/client'
+import { ApiError, apiClient } from '../api/client'
+import type { ConversationSummary, ConversationMessage, RecommendationTrack } from '../api/client'
 import { usePlaybackStore } from './usePlaybackStore'
 
 interface ChatMessageBase {
@@ -9,7 +9,7 @@ interface ChatMessageBase {
 }
 
 interface ChatMessageText extends ChatMessageBase {
-  type?: 'text'
+  type?: 'text' | 'error'
   content: string
 }
 
@@ -53,6 +53,10 @@ interface ChatState {
   error: string | null
   activeAssistantMessageId: string | null
   streamIntervalId: number | null
+  // Conversation history
+  conversations: ConversationSummary[]
+  conversationsLoading: boolean
+  currentConversationId: string | null
   setPendingInput: (value: string) => void
   sendMessage: () => Promise<void>
   sendPresetMessage: (content: string) => Promise<void>
@@ -62,6 +66,10 @@ interface ChatState {
   appendRecommendations: (items: RecommendationCard[]) => void
   triggerAction: (index: number, messageId?: string) => Promise<void>
   clearMessages: () => void
+  // Conversation history methods
+  loadConversations: () => Promise<void>
+  switchConversation: (conversationId: string) => Promise<void>
+  startNewConversation: () => Promise<void>
 }
 
 const isCompanionResponse = (
@@ -78,6 +86,24 @@ const isCompanionResponse = (
   )
 }
 
+const RATE_LIMIT_MESSAGE = '当前请求触发限流，请稍后重试。'
+
+const isRateLimitError = (error: unknown): error is ApiError => {
+  if (!(error instanceof ApiError)) {
+    return false
+  }
+
+  if (error.status === 429) {
+    return true
+  }
+
+  if (error.code === '1305' || error.code === 'AGENT_PLAN_GLMFALLBACK_FAILED') {
+    return true
+  }
+
+  return /rate limit|temporarily overloaded/i.test(error.message)
+}
+
 export const useChatStore = create<ChatState>()((set, get) => ({
   messages: [],
   pendingInput: '',
@@ -85,6 +111,9 @@ export const useChatStore = create<ChatState>()((set, get) => ({
   error: null,
   activeAssistantMessageId: null,
   streamIntervalId: null,
+  conversations: [],
+  conversationsLoading: false,
+  currentConversationId: null,
   setPendingInput: (value) => {
     set({ pendingInput: value })
   },
@@ -121,6 +150,11 @@ export const useChatStore = create<ChatState>()((set, get) => ({
 
     try {
       const result = await apiClient.sendAgentCommand(normalized)
+      // Track current conversation from server response
+      if (result.conversationId) {
+        set({ currentConversationId: result.conversationId })
+      }
+      await get().loadConversations()
       if (Array.isArray(result.recommendations) && result.recommendations.length > 0) {
         const cards = result.recommendations
           .filter((track): track is RecommendationTrack => Boolean(track && typeof track.id === 'string'))
@@ -140,9 +174,29 @@ export const useChatStore = create<ChatState>()((set, get) => ({
         get().appendAgentFinal(result.finalText)
       }
     } catch (error) {
+      if (isRateLimitError(error)) {
+        set((state) => ({
+          messages: state.messages.map((message) => {
+            if (message.id !== assistantMessageId || message.role !== 'assistant') {
+              return message
+            }
+            return {
+              ...message,
+              type: 'error' as const,
+              content: RATE_LIMIT_MESSAGE,
+            }
+          }),
+          isLoading: false,
+          error: null,
+          activeAssistantMessageId: null,
+        }))
+        return
+      }
+
       set({
         isLoading: false,
         error: error instanceof Error ? error.message : 'Failed to send agent command',
+        activeAssistantMessageId: null,
       })
     }
   },
@@ -296,6 +350,62 @@ export const useChatStore = create<ChatState>()((set, get) => ({
       error: null,
       activeAssistantMessageId: null,
       streamIntervalId: null,
+      currentConversationId: null,
     })
+  },
+  loadConversations: async () => {
+    set({ conversationsLoading: true })
+    try {
+      const result = await apiClient.getConversations()
+      set({ conversations: result.items, conversationsLoading: false })
+    } catch (error) {
+      set({ conversationsLoading: false })
+    }
+  },
+  switchConversation: async (conversationId) => {
+    const state = get()
+    if (state.streamIntervalId !== null) {
+      window.clearInterval(state.streamIntervalId)
+    }
+    set({ isLoading: false, streamIntervalId: null })
+
+    try {
+      const result = await apiClient.getConversationMessages(conversationId)
+      const messages: ChatMessage[] = result.messages.map((msg: ConversationMessage) => ({
+        id: crypto.randomUUID(),
+        role: msg.role as 'user' | 'assistant' | 'system',
+        content: msg.content,
+      }))
+      set({
+        messages,
+        currentConversationId: conversationId,
+        pendingInput: '',
+        error: null,
+        activeAssistantMessageId: null,
+      })
+    } catch (error) {
+      set({ error: error instanceof Error ? error.message : 'Failed to load conversation' })
+    }
+  },
+  startNewConversation: async () => {
+    const state = get()
+    if (state.streamIntervalId !== null) {
+      window.clearInterval(state.streamIntervalId)
+    }
+    try {
+      const result = await apiClient.createConversation()
+      set({
+        messages: [],
+        pendingInput: '',
+        isLoading: false,
+        error: null,
+        activeAssistantMessageId: null,
+        streamIntervalId: null,
+        currentConversationId: result.conversationId,
+      })
+      await get().loadConversations()
+    } catch (error) {
+      set({ error: error instanceof Error ? error.message : 'Failed to start conversation' })
+    }
   },
 }))

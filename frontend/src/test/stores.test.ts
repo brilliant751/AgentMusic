@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { apiClient } from '../api/client'
+import { ApiError, apiClient } from '../api/client'
 import { applyRealtimeEvent } from '../realtime/applyRealtimeEvent'
 import { useChatStore } from '../stores/useChatStore'
 import { useLyricsStore } from '../stores/useLyricsStore'
@@ -13,6 +13,8 @@ vi.mock('../api/client', async () => {
     apiClient: {
       ...actual.apiClient,
       sendAgentCommand: vi.fn(),
+      createConversation: vi.fn(),
+      getConversations: vi.fn(),
       sendPlaybackControl: vi.fn(),
       getPlaybackState: vi.fn(),
       getCurrentLyrics: vi.fn(),
@@ -32,6 +34,9 @@ describe('frontend task10 flows', () => {
       error: null,
       activeAssistantMessageId: null,
       streamIntervalId: null,
+      conversations: [],
+      conversationsLoading: false,
+      currentConversationId: null,
     })
     usePlaybackStore.setState({
       currentTrack: null,
@@ -67,12 +72,84 @@ describe('frontend task10 flows', () => {
       conversationId: 'conv-1',
       status: 'accepted',
     })
+    vi.mocked(apiClient.getConversations).mockResolvedValue({
+      items: [
+        {
+          id: 'conv-1',
+          title: '下一首',
+          messageCount: 2,
+          startedAt: '2026-06-25T10:00:00Z',
+        },
+      ],
+      total: 1,
+    })
 
     useChatStore.getState().setPendingInput('下一首')
     await useChatStore.getState().sendMessage()
 
     expect(apiClient.sendAgentCommand).toHaveBeenCalledWith('下一首')
+    expect(apiClient.getConversations).toHaveBeenCalledTimes(1)
     expect(useChatStore.getState().messages[0]?.content).toBe('下一首')
+  })
+
+  it('creates a persisted conversation when starting a new chat', async () => {
+    useChatStore.setState({
+      messages: [
+        { id: 'm1', role: 'user', content: '旧消息' },
+        { id: 'm2', role: 'assistant', content: '旧回复' },
+      ],
+      currentConversationId: 'conv-old',
+    })
+    vi.mocked(apiClient.createConversation).mockResolvedValue({
+      conversationId: 'conv-new',
+      startedAt: '2026-06-25T11:00:00Z',
+    })
+    vi.mocked(apiClient.getConversations).mockResolvedValue({
+      items: [
+        {
+          id: 'conv-new',
+          title: '(empty)',
+          messageCount: 0,
+          startedAt: '2026-06-25T11:00:00Z',
+        },
+      ],
+      total: 1,
+    })
+
+    await useChatStore.getState().startNewConversation()
+
+    expect(apiClient.createConversation).toHaveBeenCalledTimes(1)
+    expect(apiClient.getConversations).toHaveBeenCalledTimes(1)
+    expect(useChatStore.getState().messages).toEqual([])
+    expect(useChatStore.getState().currentConversationId).toBe('conv-new')
+    expect(useChatStore.getState().conversations[0]).toMatchObject({
+      id: 'conv-new',
+      messageCount: 0,
+    })
+  })
+
+  it('replaces pending assistant bubble with rate limit hint when agent is throttled', async () => {
+    vi.mocked(apiClient.sendAgentCommand).mockRejectedValue(
+      new ApiError('Both GLM and fallback planner failed. Try again later.', 503, 'AGENT_PLAN_GLMFALLBACK_FAILED'),
+    )
+
+    useChatStore.getState().setPendingInput('放一首夜曲')
+    await useChatStore.getState().sendMessage()
+
+    const messages = useChatStore.getState().messages
+    expect(messages).toHaveLength(2)
+    expect(messages[0]).toMatchObject({
+      role: 'user',
+      content: '放一首夜曲',
+    })
+    expect(messages[1]).toMatchObject({
+      role: 'assistant',
+      type: 'error',
+      content: '当前请求触发限流，请稍后重试。',
+    })
+    expect(useChatStore.getState().isLoading).toBe(false)
+    expect(useChatStore.getState().activeAssistantMessageId).toBeNull()
+    expect(useChatStore.getState().error).toBeNull()
   })
 
   it('rolls back progress when seek fails', async () => {

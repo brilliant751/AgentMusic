@@ -38,7 +38,7 @@ class GLMPlanner:
         self._max_retries = 1  # Reduced from 2 to 1 since SDK retries are now disabled
         self._retry_delay_base = 2  # seconds, increased to give rate limit time to reset
 
-    def plan(self, text: str) -> PlannedCommand:
+    def plan(self, text: str, context: list[dict] | None = None) -> PlannedCommand:
         schema_prompt = (
             "You are a music control planner. Output strict JSON only with keys tools and final_text. "
             "tools must be array of allowed tool names. allowed tools: "
@@ -48,15 +48,20 @@ class GLMPlanner:
             "return tools as an empty list and answer in final_text without invoking any tool."
         )
 
+        # Build conversation context from history
+        conversation_messages: list[dict] = [
+            {"role": "system", "content": schema_prompt},
+        ]
+        if context:
+            conversation_messages.extend(context)
+        conversation_messages.append({"role": "user", "content": text})
+
         last_exception = None
         for attempt in range(self._max_retries + 1):
             try:
                 response = self._client.chat.completions.create(
                     model=self._model,
-                    messages=[
-                        {"role": "system", "content": schema_prompt},
-                        {"role": "user", "content": text},
-                    ],
+                    messages=conversation_messages,
                     temperature=0.1,
                     max_tokens=1024,
                 )
@@ -91,6 +96,8 @@ class GLMPlanner:
                         raise ValueError("final_text invalid")
                     return PlannedCommand(tools=tools, final_text=final_text.strip())
                 except Exception as exc:
+                    preview = source_text[:400] if 'source_text' in locals() else "<empty>"
+                    logger.warning("GLM response could not be parsed as planner JSON: %s", preview)
                     raise AppError(code="AGENT_PLAN_PARSE_FAILED", message=f"GLM plan parse failed: {exc}", status_code=502)
             except AppError:
                 raise
