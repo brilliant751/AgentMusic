@@ -96,6 +96,8 @@ class GLMPlanner:
                         raise ValueError("final_text invalid")
                     return PlannedCommand(tools=tools, final_text=final_text.strip())
                 except Exception as exc:
+                    preview = source_text[:400] if 'source_text' in locals() else "<empty>"
+                    logger.warning("GLM response could not be parsed as planner JSON: %s", preview)
                     raise AppError(code="AGENT_PLAN_PARSE_FAILED", message=f"GLM plan parse failed: {exc}", status_code=502)
             except AppError:
                 raise

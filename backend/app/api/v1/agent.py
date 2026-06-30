@@ -1,8 +1,13 @@
 from __future__ import annotations
 
+from datetime import datetime
+import json
+import os
 from typing import Any
+from uuid import uuid4
 
 from fastapi import APIRouter, Request
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from fastapi import Depends
@@ -13,7 +18,7 @@ from app.modules.agent import agent_command_service
 from app.modules.realtime.manager import realtime_manager
 from app.repositories.chat_history_repository import SQLiteChatHistoryRepository
 from app.repositories.recommendation_repository import SQLiteRecommendationRepository
-from app.repositories.session_repository import SQLiteSessionRepository
+from app.repositories.session_repository import SessionRecord, SQLiteSessionRepository
 
 from ._session import require_session
 
@@ -56,6 +61,39 @@ async def command(payload: AgentCommandRequest, request: Request, db: Session = 
         tracks = recommendation_payload.get("tracks")
         if isinstance(tracks, list):
             response["recommendations"] = tracks
+    return response
+
+
+@router.post("/conversations")
+async def create_conversation(request: Request, db: Session = Depends(get_db)) -> JSONResponse:
+    session = require_session(request)
+    started_at = datetime.utcnow()
+    session_record = SQLiteSessionRepository(db).create(
+        SessionRecord(
+            id=str(uuid4()),
+            user_id=session.user_id,
+            started_at=started_at,
+            ended_at=None,
+            metadata_json=json.dumps({"provider": "spotify", "mode": "real"}),
+        )
+    )
+
+    cookie_name = os.getenv("SESSION_COOKIE_NAME", "agentmusic_session")
+    cookie_secure = os.getenv("SESSION_COOKIE_SECURE", "false").lower() == "true"
+    response = JSONResponse(
+        {
+            "conversationId": session_record.id,
+            "startedAt": session_record.started_at.isoformat() if session_record.started_at else None,
+        }
+    )
+    response.set_cookie(
+        key=cookie_name,
+        value=session_record.id,
+        httponly=True,
+        samesite="lax",
+        secure=cookie_secure,
+        path="/",
+    )
     return response
 
 

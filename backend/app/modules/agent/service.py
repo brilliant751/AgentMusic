@@ -76,15 +76,25 @@ class DeterministicPlanner:
 class AgentCommandService:
     def __init__(self) -> None:
         provider = os.getenv("AGENT_PROVIDER", "rule").strip().lower()
+        self._rule_planner = DeterministicPlanner()
+        self._glm_planner: Any = None
+        self._agnes_planner: Any = None
+        self._use_glm = False
         if provider == "glm":
             from .glm_planner import GLMPlanner
-            self._glm_planner: Any = GLMPlanner()
-            self._rule_planner = DeterministicPlanner()
-            self._use_glm = True
-        else:
-            self._rule_planner = DeterministicPlanner()
-            self._glm_planner = None
-            self._use_glm = False
+            from .openai_compatible_planner import AgnesPlanner
+
+            try:
+                self._glm_planner = GLMPlanner()
+            except AppError as exc:
+                logger.warning("GLM planner unavailable during init: %s", exc)
+
+            try:
+                self._agnes_planner = AgnesPlanner()
+            except AppError as exc:
+                logger.warning("Agnes planner unavailable during init: %s", exc)
+
+            self._use_glm = self._glm_planner is not None or self._agnes_planner is not None
 
     @staticmethod
     def _extract_play_query(text: str) -> str | None:
@@ -102,6 +112,13 @@ class AgentCommandService:
             return False
 
         patterns = [
+            r"^你好[呀啊!！。.\s]*$",
+            r"^您好[呀啊!！。.\s]*$",
+            r"^hi[!！.\s]*$",
+            r"^hello[!！.\s]*$",
+            r"^hey[!！.\s]*$",
+            r"你是谁",
+            r"你叫什么",
             r"你可以为我做什么",
             r"你能做什么",
             r"有什么功能",
@@ -126,29 +143,24 @@ class AgentCommandService:
             planned = self._rule_planner.plan(text)
             return AgentPlan(tools=planned.tools, final_text=planned.final_text)
 
-        # Try GLM first, fallback to rule planner on rate limit or errors
-        try:
-            planned = self._glm_planner.plan(text, context=context)
-            logger.info("GLM plan produced tools=%s final_text=%r", planned.tools, planned.final_text)
-            return AgentPlan(tools=planned.tools, final_text=planned.final_text)
-        except Exception as exc:
-            from .glm_planner import GLMRateLimitError
+        if self._glm_planner is not None:
+            try:
+                planned = self._glm_planner.plan(text, context=context)
+                logger.info("GLM plan produced tools=%s final_text=%r", planned.tools, planned.final_text)
+                return AgentPlan(tools=planned.tools, final_text=planned.final_text)
+            except Exception as exc:
+                logger.warning("GLM planner failed, trying Agnes fallback next. Error: %s", exc)
 
-            if isinstance(exc, GLMRateLimitError):
-                logger.warning(
-                    f"GLM planner hit rate limit, falling back to deterministic planner. Error: {exc}"
-                )
-                try:
-                    planned = self._rule_planner.plan(text)
-                    return AgentPlan(tools=planned.tools, final_text=planned.final_text)
-                except AppError:
-                    raise AppError(
-                        code="AGENT_PLAN_GLMFALLBACK_FAILED",
-                        message="Both GLM and fallback planner failed. Try again later.",
-                        status_code=503,
-                    )
-            else:
-                raise
+        if self._agnes_planner is not None:
+            try:
+                planned = self._agnes_planner.plan(text, context=context)
+                logger.info("Agnes plan produced tools=%s final_text=%r", planned.tools, planned.final_text)
+                return AgentPlan(tools=planned.tools, final_text=planned.final_text)
+            except Exception as exc:
+                logger.warning("Agnes planner failed, falling back to deterministic planner. Error: %s", exc)
+
+        planned = self._rule_planner.plan(text)
+        return AgentPlan(tools=planned.tools, final_text=planned.final_text)
 
     def ensure_tools_allowed(self, tools: list[str]) -> None:
         for tool in tools:

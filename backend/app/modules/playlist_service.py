@@ -5,7 +5,7 @@ import logging
 from typing import Any
 
 from app.core.errors import AppError
-from app.modules.spotify_client import get_valid_access_token, spotify_client
+from app.modules.spotify_client import get_valid_access_token, require_token_scopes, spotify_client
 
 logger = logging.getLogger(__name__)
 
@@ -24,6 +24,7 @@ _PLAYLIST_NAME_PROMPT = """你是一个音乐播放列表命名专家。根据�
 class PlaylistService:
     def generate(self, user_id: str, prompt: str, count: int = 12) -> dict[str, Any]:
         access_token = get_valid_access_token(user_id)
+        require_token_scopes(user_id, ["playlist-modify-private"])
 
         # 1. Search tracks based on prompt
         search = spotify_client.search_track(access_token, prompt, limit=count)

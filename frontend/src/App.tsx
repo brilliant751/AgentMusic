@@ -369,7 +369,12 @@ function App() {
             <section className="tab-panel">
               <div className="history-header">
                 <h2>对话记录</h2>
-                <button type="button" className="secondary" onClick={startNewConversation} style={{ fontSize: 12, padding: '4px 10px' }}>
+                <button
+                  type="button"
+                  className="secondary"
+                  onClick={() => { void startNewConversation() }}
+                  style={{ fontSize: 12, padding: '4px 10px' }}
+                >
                   + 新对话
                 </button>
               </div>
@@ -549,7 +554,7 @@ function App() {
             {chatMessages.map((message) => (
               <div key={message.id} className={`chat-line ${message.role}`}>
                 <span className="chat-role">{message.role}</span>
-                <div className="chat-bubble">
+                <div className={`chat-bubble${message.type === 'error' ? ' chat-bubble-error' : ''}`}>
                   {message.role === 'assistant' && chatIsLoading && !message.content ? (
                     <span className="typing-dots" aria-label="Agent is typing">
                       <i />

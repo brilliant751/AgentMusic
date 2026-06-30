@@ -12,6 +12,7 @@ class Settings:
     database_url: str
     spotify: dict[str, str]
     glm: dict[str, str]
+    agnes: dict[str, str]
     session: dict[str, str]
 
     @classmethod
@@ -20,6 +21,7 @@ class Settings:
             database_url=os.getenv("DATABASE_URL", "sqlite:///./agentmusic.db"),
             spotify=_collect_by_prefix("SPOTIFY_"),
             glm=_collect_by_prefix("GLM_"),
+            agnes=_collect_by_prefix("AGNES_"),
             session=_collect_by_prefix("SESSION_"),
         )
 
